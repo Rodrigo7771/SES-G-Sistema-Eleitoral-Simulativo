@@ -211,5 +211,4 @@
 
   // O listener INITIAL_SESSION e esta verificação cobrem tanto retorno OAuth
   // quanto abertura direta do painel com sessão já salva.
-  boot();
 })();
