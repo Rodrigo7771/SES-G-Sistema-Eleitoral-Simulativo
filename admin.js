@@ -65,5 +65,18 @@ $('officeForm').onsubmit=async ev=>{ev.preventDefault();try{await rpc('sesg_add_
 $('candidateForm').onsubmit=async ev=>{ev.preventDefault();try{let photo=$('candidatePhoto')?.value||null;const file=$('candidateFile')?.files?.[0];if(file){if(!['image/jpeg','image/png','image/webp'].includes(file.type)||file.size>5*1024*1024)throw Error('Use JPG, PNG ou WEBP de até 5 MB.');const path=`${slug}/${$('electionSelect').value}/${crypto.randomUUID()}-${file.name.replace(/[^a-zA-Z0-9._-]/g,'_')}`;const {error}=await sb.storage.from('sesg-candidate-photos').upload(path,file,{contentType:file.type,upsert:false});if(error)throw error;photo=sb.storage.from('sesg-candidate-photos').getPublicUrl(path).data.publicUrl}await rpc('sesg_add_candidate',{p_office:$('candidateOffice').value,p_number:$('candidateNumber').value,p_name:$('candidateName').value,p_party:$('candidateParty').value,p_photo:photo,p_running_mate:null});$('candidateForm').reset();await loadCandidates();alert('Candidato cadastrado.')}catch(e){fail(e)}};
 document.querySelectorAll('[data-state]').forEach(b=>b.onclick=async()=>{const id=$('electionSelect').value;if(!id)return alert('Selecione uma eleição.');const labels={open:'abrir votação',paused:'pausar',voting_closed:'fechar as urnas',published:'publicar resultados'};if(!confirm(`Confirma ${labels[b.dataset.state]}?`))return;try{await rpc('sesg_set_election_status',{p_election:id,p_status:b.dataset.state});await loadElections()}catch(e){fail(e)}});
 if($('searchVoters'))$('searchVoters').onsubmit=async ev=>{ev.preventDefault();try{const rows=await rpc('sesg_search_voters',{p_slug:slug,p_term:$('voterTerm').value.trim()});$('voterResults').innerHTML=(rows||[]).map(r=>`<div class="resultrow"><b>${esc(r.title_number)} — ${esc(r.display_name)}</b><br>UID: ${esc(r.discord_user_id)}<br>${esc(r.election_name||'Sem participação registrada')} ${r.voted_at?'· '+new Date(r.voted_at).toLocaleString('pt-BR'):''}</div>`).join('')||'Nenhum eleitor encontrado.'}catch(e){fail(e)}};
-boot();
+sb.auth.onAuthStateChange((_event, session) => {
+  user = session?.user || null;
+  setTimeout(() => boot(), 0);
+});
+
+sb.auth.getSession().then(({ data, error }) => {
+  if (error) {
+    fail(error);
+    return;
+  }
+
+  user = data.session?.user || null;
+  boot();
+}).catch(fail);
 })();
