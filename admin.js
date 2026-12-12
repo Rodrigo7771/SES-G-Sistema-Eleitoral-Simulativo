@@ -1,82 +1,754 @@
 (() => {
-'use strict'; const $=id=>document.getElementById(id), cfg=window.SESG_CONFIG||{}; let sb,user=null,slug='mgrp',developer=false,elections=[],offices=[];
-const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
-const say=s=>{if($('status'))$('status').textContent=s};
-if(!window.supabase||!cfg.SUPABASE_URL||!cfg.SUPABASE_ANON_KEY){say('Configuração do Supabase ausente.');return}
-sb=window.supabase.createClient(cfg.SUPABASE_URL,cfg.SUPABASE_ANON_KEY,{auth:{flowType:'pkce',detectSessionInUrl:true,persistSession:true,autoRefreshToken:true}});
-async function rpc(n,a={}){const {data,error}=await sb.rpc(n,a);if(error)throw error;return data}
-function fail(e){say('Erro: '+(e?.message||e));alert(e?.message||e)}
-$('login').onclick=async()=>{const {error}=await sb.auth.signInWithOAuth({provider:'discord',options:{redirectTo:location.origin+location.pathname}});if(error)fail(error)};
-$('logout').onclick=async()=>{await sb.auth.signOut();location.reload()};
-async function boot() {
-  if (!user) {
-    $('login').classList.remove('hidden');
-    $('logout').classList.add('hidden');
-    $('panel').classList.add('hidden');
-    say('Entre com Discord.');
-    return;
+  'use strict';
+
+  const $ = id => document.getElementById(id);
+  const cfg = window.SESG_CONFIG || {};
+  const DEFAULT_SLUG = String(cfg.TENANT_SLUG || 'mgrp').toLowerCase();
+
+  const esc = value => String(value ?? '').replace(/[&<>"']/g, c => ({
+    '&': '&amp;',
+    '<': '&lt;',
+    '>': '&gt;',
+    '"': '&quot;',
+    "'": '&#39;'
+  }[c]));
+
+  let sb = null;
+  let user = null;
+  let slug = DEFAULT_SLUG;
+  let developer = false;
+  let tenantAdmin = false;
+  let elections = [];
+  let offices = [];
+  let booting = false;
+
+  const say = message => {
+    if ($('status')) $('status').textContent = message;
+  };
+
+  const show = (id, visible) => {
+    const el = $(id);
+    if (el) el.classList.toggle('hidden', !visible);
+  };
+
+  const setCardVisible = (formId, visible) => {
+    const form = $(formId);
+    const card = form?.closest('.card');
+    if (card) card.classList.toggle('hidden', !visible);
+  };
+
+  const errorMessage = error => {
+    const message = error?.message || error?.details || String(error || 'Erro desconhecido');
+    say('Erro: ' + message);
+    console.error('[SES-G]', error);
+    alert(message);
+  };
+
+  async function rpc(name, args = {}) {
+    const { data, error } = await sb.rpc(name, args);
+    if (error) throw error;
+    return data;
   }
 
-  try {
-    $('login').classList.add('hidden');
-    $('logout').classList.remove('hidden');
+  function userName() {
+    return user?.user_metadata?.global_name ||
+      user?.user_metadata?.full_name ||
+      user?.user_metadata?.name ||
+      user?.email ||
+      user?.id ||
+      'Usuário';
+  }
 
-    say('Verificando permissões...');
+  function clearTenantView(message = 'Selecione uma comunidade.') {
+    if ($('tenantTitle')) $('tenantTitle').textContent = '';
+    if ($('tenantStats')) $('tenantStats').textContent = '';
+    if ($('electionSelect')) {
+      $('electionSelect').innerHTML = '<option value="">Selecione</option>';
+    }
+    if ($('candidateOffice')) $('candidateOffice').innerHTML = '';
+    if ($('candidateList')) $('candidateList').innerHTML = '';
+    if ($('electionDetail')) $('electionDetail').textContent = message;
+    if ($('results')) $('results').textContent = '';
+  }
 
-    $('who').textContent =
-      user.user_metadata?.global_name ||
-      user.user_metadata?.name ||
-      user.id;
-
+  async function checkAccess() {
     developer = !!(await rpc('sesg_is_developer'));
 
-    if (!developer) {
-      say('Conta sem permissão de Desenvolvedor.');
-      $('panel').classList.add('hidden');
+    if (developer) {
+      tenantAdmin = true;
       return;
     }
 
-    $('panel').classList.remove('hidden');
-    $('developerArea').classList.remove('hidden');
+    slug = DEFAULT_SLUG;
 
-    $('roleTitle').textContent = 'Console do Desenvolvedor';
-    $('roleBadge').textContent = 'DESENVOLVEDOR';
+    const tenant = await rpc('sesg_panel_tenant', {
+      p_slug: slug
+    });
 
-    await loadTenants();
-    await loadTenant();
+    if (!tenant) {
+      throw new Error('Comunidade não encontrada ou sem permissão de gestão.');
+    }
 
-    say('Painel carregado.');
+    const { data: tenantRow, error } = await sb
+      .from('tenants')
+      .select('id,name,slug')
+      .eq('slug', slug)
+      .single();
 
-  } catch (e) {
-    fail(e);
+    if (error) throw error;
+
+    tenantAdmin = !!(await rpc('sesg_is_admin', {
+      p_tenant: tenantRow.id
+    }));
+
+    if ($('tenantSelect')) {
+      $('tenantSelect').innerHTML =
+        `<option value="${esc(slug)}">${esc(tenantRow.name)}</option>`;
+
+      $('tenantSelect').value = slug;
+      $('tenantSelect').disabled = true;
+    }
+
+    if ($('tenantTitle')) {
+      $('tenantTitle').textContent = `${tenantRow.name} · ${tenantRow.slug}`;
+    }
+
+    if ($('tenantStats')) {
+      $('tenantStats').textContent =
+        `${tenant.elections ?? 0} eleição(ões) · ${tenant.members ?? 0} membro(s)`;
+    }
   }
-}
-async function loadTenants(){const rows=await rpc('sesg_list_tenants');$('tenantList').innerHTML=(rows||[]).map(t=>`<div class="resultrow"><b>${esc(t.name)}</b> · ${esc(t.slug)} · ${t.active?'Ativo':'Inativo'}</div>`).join('')||'Nenhuma comunidade';$('tenantSelect').innerHTML=(rows||[]).map(t=>`<option value="${esc(t.slug)}">${esc(t.name)}</option>`).join('');if(rows?.some(t=>t.slug==='mgrp'))slug='mgrp';$('tenantSelect').value=slug}
-async function loadTenant(){slug=$('tenantSelect').value||'mgrp';const t=await rpc('sesg_panel_tenant',{p_slug:slug});$('tenantTitle').textContent=t.name+' · '+t.slug;$('tenantStats').textContent=`${t.elections} eleição(ões) · ${t.members} membro(s)`;await loadElections()}
-async function loadElections(){elections=await rpc('sesg_list_elections',{p_slug:slug});$('electionSelect').innerHTML='<option value="">Selecione</option>'+(elections||[]).map(e=>`<option value="${e.id}">${esc(e.name)} — ${esc(e.status)}</option>`).join('');if(elections?.length){$('electionSelect').value=elections[0].id;await loadElection()}else{$('electionDetail').textContent='Nenhuma eleição';$('results').innerHTML=''}}
-async function loadElection(){const id=$('electionSelect').value;if(!id)return;const {data,error}=await sb.from('election_offices').select('id,name,display_order,seats,active').eq('election_id',id).order('display_order');if(error)throw error;offices=data||[];$('candidateOffice').innerHTML=offices.map(o=>`<option value="${o.id}">${esc(o.name)}</option>`).join('');$('electionDetail').innerHTML=offices.map(o=>`<div class="resultrow"><b>${o.display_order}. ${esc(o.name)}</b> · ${o.seats} vaga(s)</div>`).join('')||'Adicione cargos';await loadCandidates();const e=elections.find(x=>x.id===id);if(['voting_closed','published'].includes(e?.status)){try{const r=await rpc('sesg_results',{p_election:id});$('results').innerHTML='<h3>Apuração</h3>'+(r||[]).map(x=>`<div class="resultrow">${esc(x.office_name)} — ${esc(x.candidate_name)}: ${x.votes}</div>`).join('')}catch(_){$('results').textContent='Apuração indisponível.'}}else $('results').textContent='Apuração disponível após o fechamento das urnas.'}
-async function loadCandidates(){const id=$('electionSelect').value;const ids=offices.map(o=>o.id);if(!ids.length){$('candidateList').innerHTML='';return}const {data,error}=await sb.from('candidates').select('id,office_id,number,name,party,photo_url,active').in('office_id',ids).order('number');if(error)throw error;$('candidateList').innerHTML=(data||[]).map(c=>`<div class="resultrow"><b>${esc(c.number)} — ${esc(c.name)}</b> · ${esc(c.party||'Sem partido')} <button type="button" data-delete-candidate="${c.id}">Excluir</button></div>`).join('')||'Nenhum candidato cadastrado';document.querySelectorAll('[data-delete-candidate]').forEach(b=>b.onclick=async()=>{if(!confirm('Excluir este candidato?'))return;try{const {error}=await sb.from('candidates').delete().eq('id',b.dataset.deleteCandidate);if(error)throw error;await loadCandidates()}catch(e){fail(e)}})}
-$('tenantSelect').onchange=()=>loadTenant().catch(fail);
-$('tenantForm').onsubmit=async ev=>{ev.preventDefault();try{await rpc('sesg_create_tenant',{p_name:$('tenantName').value,p_slug:$('tenantSlug').value.toLowerCase().trim()});$('tenantForm').reset();await loadTenants()}catch(e){fail(e)}};
-$('memberForm').onsubmit=async ev=>{ev.preventDefault();try{await rpc('sesg_set_member',{p_slug:slug,p_user_id:$('memberUid').value.trim(),p_role:$('memberRole').value,p_permissions:{}});$('memberForm').reset();alert('Acesso atualizado.')}catch(e){fail(e)}};
-$('electionForm').onsubmit=async ev=>{ev.preventDefault();try{await rpc('sesg_create_election',{p_slug:slug,p_name:$('electionName').value,p_description:$('electionDescription').value});$('electionForm').reset();await loadElections()}catch(e){fail(e)}};
-$('electionSelect').onchange=()=>loadElection().catch(fail);
-$('officeForm').onsubmit=async ev=>{ev.preventDefault();try{await rpc('sesg_add_office',{p_election:$('electionSelect').value,p_name:$('officeName').value,p_order:Number($('officeOrder').value),p_seats:Number($('officeSeats').value)});$('officeForm').reset();await loadElection()}catch(e){fail(e)}};
-$('candidateForm').onsubmit=async ev=>{ev.preventDefault();try{let photo=$('candidatePhoto')?.value||null;const file=$('candidateFile')?.files?.[0];if(file){if(!['image/jpeg','image/png','image/webp'].includes(file.type)||file.size>5*1024*1024)throw Error('Use JPG, PNG ou WEBP de até 5 MB.');const path=`${slug}/${$('electionSelect').value}/${crypto.randomUUID()}-${file.name.replace(/[^a-zA-Z0-9._-]/g,'_')}`;const {error}=await sb.storage.from('sesg-candidate-photos').upload(path,file,{contentType:file.type,upsert:false});if(error)throw error;photo=sb.storage.from('sesg-candidate-photos').getPublicUrl(path).data.publicUrl}await rpc('sesg_add_candidate',{p_office:$('candidateOffice').value,p_number:$('candidateNumber').value,p_name:$('candidateName').value,p_party:$('candidateParty').value,p_photo:photo,p_running_mate:null});$('candidateForm').reset();await loadCandidates();alert('Candidato cadastrado.')}catch(e){fail(e)}};
-document.querySelectorAll('[data-state]').forEach(b=>b.onclick=async()=>{const id=$('electionSelect').value;if(!id)return alert('Selecione uma eleição.');const labels={open:'abrir votação',paused:'pausar',voting_closed:'fechar as urnas',published:'publicar resultados'};if(!confirm(`Confirma ${labels[b.dataset.state]}?`))return;try{await rpc('sesg_set_election_status',{p_election:id,p_status:b.dataset.state});await loadElections()}catch(e){fail(e)}});
-if($('searchVoters'))$('searchVoters').onsubmit=async ev=>{ev.preventDefault();try{const rows=await rpc('sesg_search_voters',{p_slug:slug,p_term:$('voterTerm').value.trim()});$('voterResults').innerHTML=(rows||[]).map(r=>`<div class="resultrow"><b>${esc(r.title_number)} — ${esc(r.display_name)}</b><br>UID: ${esc(r.discord_user_id)}<br>${esc(r.election_name||'Sem participação registrada')} ${r.voted_at?'· '+new Date(r.voted_at).toLocaleString('pt-BR'):''}</div>`).join('')||'Nenhum eleitor encontrado.'}catch(e){fail(e)}};
-sb.auth.onAuthStateChange((_event, session) => {
-  user = session?.user || null;
-  setTimeout(() => boot(), 0);
-});
 
-sb.auth.getSession().then(({ data, error }) => {
-  if (error) {
-    fail(error);
-    return;
+  async function loadTenants() {
+    const rows = await rpc('sesg_list_tenants');
+    const list = rows || [];
+
+    if ($('tenantList')) {
+      $('tenantList').innerHTML = list.map(t =>
+        `<div class="resultrow">
+          <b>${esc(t.name)}</b> · ${esc(t.slug)} ·
+          ${t.active ? 'Ativo' : 'Inativo'}
+        </div>`
+      ).join('') || 'Nenhuma comunidade cadastrada.';
+    }
+
+    if ($('tenantSelect')) {
+      $('tenantSelect').innerHTML = list.map(t =>
+        `<option value="${esc(t.slug)}">${esc(t.name)}</option>`
+      ).join('');
+
+      if (list.some(t => t.slug === slug)) {
+        $('tenantSelect').value = slug;
+      } else if (list.length) {
+        slug = list[0].slug;
+        $('tenantSelect').value = slug;
+      }
+    }
   }
 
-  user = data.session?.user || null;
+  async function loadTenant() {
+    if (developer) {
+      slug = $('tenantSelect')?.value || slug || DEFAULT_SLUG;
+    }
+
+    const tenant = await rpc('sesg_panel_tenant', {
+      p_slug: slug
+    });
+
+    if ($('tenantTitle')) {
+      $('tenantTitle').textContent = `${tenant.name} · ${tenant.slug}`;
+    }
+
+    if ($('tenantStats')) {
+      $('tenantStats').textContent =
+        `${tenant.elections ?? 0} eleição(ões) · ${tenant.members ?? 0} membro(s)`;
+    }
+
+    await loadElections();
+  }
+
+  async function loadElections(keepId = null) {
+    elections = (await rpc('sesg_list_elections', {
+      p_slug: slug
+    })) || [];
+
+    const select = $('electionSelect');
+    if (!select) return;
+
+    select.innerHTML =
+      '<option value="">Selecione uma eleição</option>' +
+      elections.map(e =>
+        `<option value="${esc(e.id)}">
+          ${esc(e.name)} — ${esc(e.status)}
+        </option>`
+      ).join('');
+
+    const selected = keepId && elections.some(e => e.id === keepId)
+      ? keepId
+      : (elections[0]?.id || '');
+
+    select.value = selected;
+
+    if (selected) {
+      await loadElection();
+    } else {
+      clearTenantView('Nenhuma eleição cadastrada nesta comunidade.');
+    }
+  }
+
+  async function loadElection() {
+    const id = $('electionSelect')?.value;
+
+    if (!id) {
+      clearTenantView('Selecione uma eleição.');
+      return;
+    }
+
+    const { data, error } = await sb
+      .from('election_offices')
+      .select('id,name,display_order,seats,active')
+      .eq('election_id', id)
+      .eq('active', true)
+      .order('display_order');
+
+    if (error) throw error;
+
+    offices = data || [];
+
+    if ($('candidateOffice')) {
+      $('candidateOffice').innerHTML = offices.map(o =>
+        `<option value="${esc(o.id)}">${esc(o.name)}</option>`
+      ).join('');
+    }
+
+    if ($('electionDetail')) {
+      $('electionDetail').innerHTML = offices.map(o =>
+        `<div class="resultrow">
+          <b>${Number(o.display_order)}. ${esc(o.name)}</b> ·
+          ${Number(o.seats)} vaga(s)
+        </div>`
+      ).join('') || 'Adicione cargos à eleição.';
+    }
+
+    await loadCandidates();
+
+    const election = elections.find(e => e.id === id);
+    const status = election?.status;
+    const mayManage = developer || tenantAdmin;
+
+    setCardVisible('officeForm', mayManage);
+    setCardVisible('candidateForm', mayManage);
+
+    document.querySelectorAll('[data-state]').forEach(button => {
+      button.classList.toggle('hidden', !mayManage);
+
+      const target = button.dataset.state;
+
+      const allowed = {
+        draft: ['open'],
+        scheduled: ['open'],
+        open: ['paused', 'voting_closed'],
+        paused: ['open', 'voting_closed'],
+        voting_closed: ['published'],
+        published: []
+      };
+
+      button.disabled = !(allowed[status] || []).includes(target);
+    });
+
+    if (['voting_closed', 'published'].includes(status)) {
+      try {
+        const rows = await rpc('sesg_results', {
+          p_election: id
+        });
+
+        renderResults(rows || []);
+      } catch (error) {
+        if ($('results')) {
+          $('results').textContent = 'Apuração indisponível para este perfil.';
+        }
+      }
+    } else if ($('results')) {
+      $('results').textContent =
+        'A apuração será liberada conforme as regras de fechamento e publicação.';
+    }
+  }
+
+  function renderResults(rows) {
+    if (!$('results')) return;
+
+    if (!rows.length) {
+      $('results').innerHTML =
+        '<h3>Apuração</h3><p>Nenhum voto registrado.</p>';
+      return;
+    }
+
+    const groups = new Map();
+
+    rows.forEach(row => {
+      const key = row.office_id || row.office_name;
+
+      if (!groups.has(key)) {
+        groups.set(key, {
+          name: row.office_name,
+          rows: []
+        });
+      }
+
+      groups.get(key).rows.push(row);
+    });
+
+    $('results').innerHTML =
+      '<h3>Apuração</h3>' +
+      [...groups.values()].map(group =>
+        `<section class="resultrow">
+          <b>${esc(group.name)}</b>
+          ${group.rows.map(row =>
+            `<div>
+              ${esc(row.candidate_name || 'Votos brancos/nulos')} —
+              ${Number(row.votes || 0)} voto(s)
+            </div>`
+          ).join('')}
+        </section>`
+      ).join('');
+  }
+
+  async function loadCandidates() {
+    const ids = offices.map(o => o.id);
+
+    if (!$('candidateList')) return;
+
+    if (!ids.length) {
+      $('candidateList').innerHTML = 'Nenhum cargo cadastrado.';
+      return;
+    }
+
+    const { data, error } = await sb
+      .from('candidates')
+      .select('id,office_id,number,name,party,photo_url,active')
+      .in('office_id', ids)
+      .eq('active', true)
+      .order('number');
+
+    if (error) throw error;
+
+    const rows = data || [];
+
+    $('candidateList').innerHTML = rows.map(c =>
+      `<div class="resultrow">
+        <b>${esc(c.number)} — ${esc(c.name)}</b> ·
+        ${esc(c.party || 'Sem partido')}
+        ${c.photo_url
+          ? `<br><img src="${esc(c.photo_url)}" alt=""
+              style="width:64px;height:64px;object-fit:cover;border-radius:8px">`
+          : ''}
+        ${developer || tenantAdmin
+          ? ` <button type="button"
+                data-delete-candidate="${esc(c.id)}">Excluir</button>`
+          : ''}
+      </div>`
+    ).join('') || 'Nenhum candidato cadastrado.';
+
+    document.querySelectorAll('[data-delete-candidate]').forEach(button => {
+      button.addEventListener('click', async () => {
+        if (!confirm('Deseja realmente excluir este candidato?')) return;
+
+        try {
+          await rpc('sesg_delete_candidate', {
+            p_candidate: button.dataset.deleteCandidate
+          });
+
+          await loadCandidates();
+        } catch (error) {
+          errorMessage(error);
+        }
+      });
+    });
+  }
+
+  function bindForms() {
+    $('tenantSelect')?.addEventListener('change', () => {
+      loadTenant().catch(errorMessage);
+    });
+
+    $('tenantForm')?.addEventListener('submit', async event => {
+      event.preventDefault();
+
+      try {
+        await rpc('sesg_create_tenant', {
+          p_name: $('tenantName').value.trim(),
+          p_slug: $('tenantSlug').value.toLowerCase().trim()
+        });
+
+        $('tenantForm').reset();
+
+        await loadTenants();
+        await loadTenant();
+
+        say('Comunidade cadastrada.');
+      } catch (error) {
+        errorMessage(error);
+      }
+    });
+
+    $('memberForm')?.addEventListener('submit', async event => {
+      event.preventDefault();
+
+      try {
+        await rpc('sesg_set_member', {
+          p_slug: slug,
+          p_user_id: $('memberUid').value.trim(),
+          p_role: $('memberRole').value,
+          p_permissions: {}
+        });
+
+        $('memberForm').reset();
+        alert('Acesso atualizado com sucesso.');
+      } catch (error) {
+        errorMessage(error);
+      }
+    });
+
+    $('searchVoters')?.addEventListener('submit', async event => {
+      event.preventDefault();
+
+      try {
+        const term = $('voterTerm').value.trim();
+
+        if (!term) {
+          throw new Error('Digite um número de título, nome ou UID.');
+        }
+
+        const rows = await rpc('sesg_search_voters', {
+          p_slug: slug,
+          p_term: term
+        });
+
+        $('voterResults').innerHTML = (rows || []).map(row =>
+          `<div class="resultrow">
+            <b>${esc(row.title_number)} — ${esc(row.display_name)}</b>
+            <br>UID: ${esc(row.discord_user_id)}
+            <br>${esc(row.election_name || 'Sem participação registrada')}
+            ${row.voted_at
+              ? ' · ' + new Date(row.voted_at).toLocaleString('pt-BR')
+              : ''}
+          </div>`
+        ).join('') || 'Nenhum eleitor encontrado.';
+      } catch (error) {
+        errorMessage(error);
+      }
+    });
+
+    $('electionForm')?.addEventListener('submit', async event => {
+      event.preventDefault();
+
+      try {
+        await rpc('sesg_create_election', {
+          p_slug: slug,
+          p_name: $('electionName').value.trim(),
+          p_description: $('electionDescription').value.trim()
+        });
+
+        $('electionForm').reset();
+
+        await loadElections();
+
+        say('Eleição criada.');
+      } catch (error) {
+        errorMessage(error);
+      }
+    });
+
+    $('electionSelect')?.addEventListener('change', () => {
+      loadElection().catch(errorMessage);
+    });
+
+    $('officeForm')?.addEventListener('submit', async event => {
+      event.preventDefault();
+
+      try {
+        const electionId = $('electionSelect').value;
+
+        if (!electionId) {
+          throw new Error('Selecione uma eleição.');
+        }
+
+        await rpc('sesg_add_office', {
+          p_election: electionId,
+          p_name: $('officeName').value.trim(),
+          p_order: Number($('officeOrder').value),
+          p_seats: Number($('officeSeats').value)
+        });
+
+        $('officeForm').reset();
+
+        await loadElection();
+
+        say('Cargo adicionado.');
+      } catch (error) {
+        errorMessage(error);
+      }
+    });
+
+    $('candidateForm')?.addEventListener('submit', async event => {
+      event.preventDefault();
+
+      try {
+        const officeId = $('candidateOffice').value;
+
+        if (!officeId) {
+          throw new Error('Cadastre ou selecione um cargo.');
+        }
+
+        let photo = $('candidatePhoto')?.value.trim() || null;
+        const file = $('candidateFile')?.files?.[0];
+
+        if (file) {
+          const allowed = [
+            'image/jpeg',
+            'image/png',
+            'image/webp'
+          ];
+
+          if (!allowed.includes(file.type)) {
+            throw new Error('A foto deve ser JPG, PNG ou WEBP.');
+          }
+
+          if (file.size > 5 * 1024 * 1024) {
+            throw new Error('A foto deve ter no máximo 5 MB.');
+          }
+
+          const safeName = file.name.replace(/[^a-zA-Z0-9._-]/g, '_');
+
+          const path =
+            `${slug}/${$('electionSelect').value}/${crypto.randomUUID()}-${safeName}`;
+
+          const { error } = await sb.storage
+            .from('sesg-candidate-photos')
+            .upload(path, file, {
+              contentType: file.type,
+              upsert: false
+            });
+
+          if (error) throw error;
+
+          photo = sb.storage
+            .from('sesg-candidate-photos')
+            .getPublicUrl(path).data.publicUrl;
+        }
+
+        await rpc('sesg_add_candidate', {
+          p_office: officeId,
+          p_number: $('candidateNumber').value.trim(),
+          p_name: $('candidateName').value.trim(),
+          p_party: $('candidateParty').value.trim() || null,
+          p_photo: photo,
+          p_running_mate: null
+        });
+
+        $('candidateForm').reset();
+
+        await loadCandidates();
+
+        say('Candidato cadastrado.');
+      } catch (error) {
+        errorMessage(error);
+      }
+    });
+
+    document.querySelectorAll('[data-state]').forEach(button => {
+      button.addEventListener('click', async () => {
+        const electionId = $('electionSelect')?.value;
+
+        if (!electionId) {
+          return alert('Selecione uma eleição.');
+        }
+
+        const labels = {
+          open: 'abrir a votação',
+          paused: 'pausar a votação',
+          voting_closed: 'fechar as urnas',
+          published: 'publicar os resultados'
+        };
+
+        if (!confirm(`Confirma ${labels[button.dataset.state]}?`)) {
+          return;
+        }
+
+        try {
+          await rpc('sesg_set_election_status', {
+            p_election: electionId,
+            p_status: button.dataset.state
+          });
+
+          await loadElections(electionId);
+
+          say('Situação da eleição atualizada.');
+        } catch (error) {
+          errorMessage(error);
+        }
+      });
+    });
+  }
+
+  async function boot() {
+    if (booting) return;
+
+    booting = true;
+
+    try {
+      if (
+        !window.supabase ||
+        !cfg.SUPABASE_URL ||
+        !cfg.SUPABASE_ANON_KEY
+      ) {
+        say('Configuração do Supabase ausente. Confira o config.js.');
+        return;
+      }
+
+      sb = window.supabase.createClient(
+        cfg.SUPABASE_URL,
+        cfg.SUPABASE_ANON_KEY,
+        {
+          auth: {
+            flowType: 'pkce',
+            detectSessionInUrl: true,
+            persistSession: true,
+            autoRefreshToken: true
+          }
+        }
+      );
+
+      const { data: sessionData, error: sessionError } =
+        await sb.auth.getSession();
+
+      if (sessionError) throw sessionError;
+
+      user = sessionData.session?.user || null;
+
+      if (!user) {
+        show('login', true);
+        show('logout', false);
+        show('panel', false);
+        say('Entre com sua conta Discord.');
+        return;
+      }
+
+      show('login', false);
+      show('logout', true);
+
+      if ($('who')) $('who').textContent = userName();
+
+      say('Verificando suas permissões...');
+
+      await checkAccess();
+
+      show('panel', true);
+      show('developerArea', developer);
+
+      if ($('roleTitle')) {
+        $('roleTitle').textContent = developer
+          ? 'Console do Desenvolvedor'
+          : (tenantAdmin ? 'Painel do Administrador' : 'Painel de Gestão');
+      }
+
+      if ($('roleBadge')) {
+        $('roleBadge').textContent = developer
+          ? 'DESENVOLVEDOR'
+          : (tenantAdmin ? 'ADMINISTRADOR' : 'AUXILIAR');
+      }
+
+      setCardVisible('tenantForm', developer);
+      setCardVisible('memberForm', developer);
+      setCardVisible('electionForm', developer || tenantAdmin);
+
+      if (developer) {
+        await loadTenants();
+
+        if ($('tenantSelect')) {
+          $('tenantSelect').disabled = false;
+        }
+      }
+
+      await loadTenant();
+
+      say('Painel carregado com sucesso.');
+    } catch (error) {
+      show('panel', false);
+
+      say(
+        'Não foi possível abrir o painel: ' +
+        (error?.message || error)
+      );
+
+      console.error('[SES-G boot]', error);
+    } finally {
+      booting = false;
+    }
+  }
+
+  $('login')?.addEventListener('click', async () => {
+    try {
+      if (!sb) {
+        throw new Error('O sistema ainda está inicializando. Atualize a página.');
+      }
+
+      const { error } = await sb.auth.signInWithOAuth({
+        provider: 'discord',
+        options: {
+          redirectTo: location.origin + location.pathname
+        }
+      });
+
+      if (error) throw error;
+    } catch (error) {
+      errorMessage(error);
+    }
+  });
+
+  $('logout')?.addEventListener('click', async () => {
+    try {
+      if (sb) await sb.auth.signOut();
+      location.reload();
+    } catch (error) {
+      errorMessage(error);
+    }
+  });
+
+  bindForms();
+
+  // Trata o retorno do OAuth e sessões já existentes.
+  if (
+    window.supabase &&
+    cfg.SUPABASE_URL &&
+    cfg.SUPABASE_ANON_KEY
+  ) {
+    const client = window.supabase.createClient(
+      cfg.SUPABASE_URL,
+      cfg.SUPABASE_ANON_KEY,
+      {
+        auth: {
+          flowType: 'pkce',
+          detectSessionInUrl: true,
+          persistSession: true,
+          autoRefreshToken: true
+        }
+      }
+    );
+
+    client.auth.onAuthStateChange((_event, session) => {
+      user = session?.user || null;
+
+      if (user) {
+        boot();
+      } else {
+        show('panel', false);
+        show('login', true);
+        show('logout', false);
+        say('Entre com sua conta Discord.');
+      }
+    });
+  }
+
   boot();
-}).catch(fail);
 })();
