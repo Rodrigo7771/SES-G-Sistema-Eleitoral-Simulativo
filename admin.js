@@ -255,7 +255,56 @@
 
       button.disabled = !(allowed[status] || []).includes(target);
     });
+// Botão de reabertura de eleição
+let reopenButton = $('reopenElectionButton');
 
+if (!reopenButton && $('electionSelect')) {
+  reopenButton = document.createElement('button');
+
+  reopenButton.id = 'reopenElectionButton';
+  reopenButton.type = 'button';
+  reopenButton.textContent = 'REABRIR ELEIÇÃO';
+
+  reopenButton.style.marginTop = '12px';
+
+  $('electionSelect').insertAdjacentElement(
+    'afterend',
+    reopenButton
+  );
+
+  reopenButton.addEventListener('click', async () => {
+    const electionId = $('electionSelect')?.value;
+
+    if (!electionId) return;
+
+    if (!confirm(
+      'Deseja realmente reabrir esta eleição?\n\n' +
+      'Os votos anteriores serão preservados. ' +
+      'Eleitores que já votaram em determinado cargo não poderão votar novamente nele.'
+    )) {
+      return;
+    }
+
+    try {
+      await rpc('sesg_reopen_election', {
+        p_election: electionId
+      });
+
+      alert('Eleição reaberta com sucesso!');
+
+      await loadElections(electionId);
+
+      say('Eleição reaberta.');
+    } catch (error) {
+      errorMessage(error);
+    }
+  });
+}
+
+reopenButton.classList.toggle(
+  'hidden',
+  !(mayManage && ['voting_closed', 'published'].includes(status))
+);
     if (['voting_closed', 'published'].includes(status)) {
       try {
         const rows = await rpc('sesg_results', {
