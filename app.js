@@ -25,7 +25,76 @@ const say = message => {
   if ($('status')) $('status').textContent = message;
 };
 
+let audioContext = null;
+
 function sound(kind = 'key') {
+  if (!$('soundtoggle')?.checked) return;
+
+  try {
+    const Audio = window.AudioContext || window.webkitAudioContext;
+
+    if (!audioContext) {
+      audioContext = new Audio();
+    }
+
+    const ctx = audioContext;
+
+    if (ctx.state === 'suspended') {
+      ctx.resume();
+    }
+
+    const now = ctx.currentTime;
+
+    function tone(frequency, start, duration, volume = 0.13) {
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+
+      osc.type = 'sine';
+      osc.frequency.setValueAtTime(frequency, now + start);
+
+      gain.gain.setValueAtTime(0.0001, now + start);
+      gain.gain.exponentialRampToValueAtTime(
+        volume,
+        now + start + 0.008
+      );
+
+      gain.gain.exponentialRampToValueAtTime(
+        0.0001,
+        now + start + duration
+      );
+
+      osc.connect(gain);
+      gain.connect(ctx.destination);
+
+      osc.start(now + start);
+      osc.stop(now + start + duration + 0.02);
+    }
+
+    if (kind === 'key') {
+      tone(1150, 0, 0.065, 0.12);
+      tone(850, 0.015, 0.045, 0.035);
+    }
+
+    else if (kind === 'correct') {
+      tone(480, 0, 0.12, 0.13);
+      tone(340, 0.08, 0.13, 0.11);
+    }
+
+    else if (kind === 'blank') {
+      tone(700, 0, 0.11, 0.13);
+      tone(950, 0.12, 0.12, 0.13);
+    }
+
+    else if (kind === 'confirm') {
+      tone(660, 0, 0.13, 0.14);
+      tone(880, 0.13, 0.15, 0.15);
+      tone(1100, 0.29, 0.22, 0.16);
+    }
+
+  } catch (error) {
+    console.warn('Erro no áudio da urna:', error);
+  }
+}
   if (!$('soundtoggle')?.checked) return;
 
   try {
