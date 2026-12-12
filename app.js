@@ -1,4 +1,4 @@
-```javascript
+
 (() => {
   'use strict';
 
@@ -119,7 +119,6 @@
 
       const meta = user.user_metadata || {};
 
-      // CORRIGIDO: parâmetro compatível com o Supabase.
       const card = await rpc('ensure_voter_card', {
         p_slug: cfg.TENANT_SLUG || 'mgrp',
         p_display_name:
@@ -184,7 +183,6 @@
     ev.preventDefault();
 
     try {
-      // CORRIGIDO: parâmetro compatível com o Supabase.
       const c = await rpc('update_my_voter_name', {
         p_slug: cfg.TENANT_SLUG || 'mgrp',
         p_display_name: $('displayname').value.trim()
@@ -340,7 +338,7 @@
       )) return;
 
       try {
-        await rpc('cast_vote', {
+        await rpc('sesg_cast_vote', {
           p_election: currentElection.id,
           p_office: o.id,
           p_choice: ballotValue
@@ -362,7 +360,7 @@
   async function loadBulletin(e) {
     try {
       const rows = await rpc('get_public_last_bulletin', {
-        p_election: e.id
+        p_slug: cfg.TENANT_SLUG || 'mgrp'
       });
 
       $('lastbulletin').innerHTML =
@@ -421,4 +419,3 @@
     );
   };
 })();
-```
