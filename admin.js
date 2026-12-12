@@ -8,7 +8,10 @@ async function rpc(n,a={}){const {data,error}=await sb.rpc(n,a);if(error)throw e
 function fail(e){say('Erro: '+(e?.message||e));alert(e?.message||e)}
 $('login').onclick=async()=>{const {error}=await sb.auth.signInWithOAuth({provider:'discord',options:{redirectTo:location.origin+location.pathname}});if(error)fail(error)};
 $('logout').onclick=async()=>{await sb.auth.signOut();location.reload()};
-sb.auth.onAuthStateChange((_e,s)=>{user=s?.user||null;setTimeout(()=>boot(),0)});
+if (!developer) {
+  say('Conta autenticada, mas sem permissão de Desenvolvedor.\nO painel de administrador/auxiliar requer habilitação específica do tenant.');
+  return;
+}
 async function boot(){if(!user){$('login').classList.remove('hidden');$('logout').classList.add('hidden');$('panel').classList.add('hidden');say('Entre com Discord.');return}try{$('login').classList.add('hidden');$('logout').classList.remove('hidden');say('Verificando permissões...');$('who').textContent=user.user_metadata?.global_name||user.user_metadata?.name||user.id;developer=!!(await rpc('sesg_is_developer'));if(!developer){say('Conta autenticada, mas sem permissão de Desenvolvedor. O painel de administrador/auxiliar requer habilitação específica do tenant.');return}$('panel').classList.remove('hidden');$('developerArea').classList.remove('hidden');$('roleTitle').textContent='Console do Desenvolvedor';$('roleBadge').textContent='DESENVOLVEDOR';await loadTenants();await loadTenant();say('Painel carregado.')}catch(e){fail(e)}}
 async function loadTenants(){const rows=await rpc('sesg_list_tenants');$('tenantList').innerHTML=(rows||[]).map(t=>`<div class="resultrow"><b>${esc(t.name)}</b> · ${esc(t.slug)} · ${t.active?'Ativo':'Inativo'}</div>`).join('')||'Nenhuma comunidade';$('tenantSelect').innerHTML=(rows||[]).map(t=>`<option value="${esc(t.slug)}">${esc(t.name)}</option>`).join('');if(rows?.some(t=>t.slug==='mgrp'))slug='mgrp';$('tenantSelect').value=slug}
 async function loadTenant(){slug=$('tenantSelect').value||'mgrp';const t=await rpc('sesg_panel_tenant',{p_slug:slug});$('tenantTitle').textContent=t.name+' · '+t.slug;$('tenantStats').textContent=`${t.elections} eleição(ões) · ${t.members} membro(s)`;await loadElections()}
