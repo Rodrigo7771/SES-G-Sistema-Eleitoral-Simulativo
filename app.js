@@ -1,420 +1,555 @@
 (() => {
-  'use strict';
+'use strict';
 
-  const cfg = window.SESG_CONFIG || {};
-  const $ = id => document.getElementById(id);
+const cfg = window.SESG_CONFIG || {};
+const $ = id => document.getElementById(id);
 
-  let sb, user = null, currentElection = null;
-  let offices = [], activeOffice = 0, ballotValue = '';
+let sb;
+let user = null;
+let currentElection = null;
+let offices = [];
+let candidates = [];
+let activeOffice = 0;
+let ballotValue = '';
+let busy = false;
 
-  const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({
-    '&': '&amp;', '<': '&lt;', '>': '&gt;',
-    '"': '&quot;', "'": '&#39;'
-  }[c]));
+const esc = value => String(value ?? '').replace(/[&<>"']/g, c => ({
+  '&':'&amp;',
+  '<':'&lt;',
+  '>':'&gt;',
+  '"':'&quot;',
+  "'":'&#39;'
+}[c]));
 
-  const say = s => {
-    if ($('status')) $('status').textContent = s;
-  };
+const say = message => {
+  if ($('status')) $('status').textContent = message;
+};
 
-  if (!window.supabase || !cfg.SUPABASE_URL || !cfg.SUPABASE_ANON_KEY) {
-    say('Configuração do Supabase ausente.');
+function sound(kind = 'key') {
+  if (!$('soundtoggle')?.checked) return;
+
+  try {
+    const Audio = window.AudioContext || window.webkitAudioContext;
+    const ctx = new Audio();
+    const osc = ctx.createOscillator();
+    const gain = ctx.createGain();
+
+    osc.type = 'sine';
+
+    const freq = kind === 'confirm' ? 660 :
+                 kind === 'correct' ? 330 :
+                 kind === 'blank' ? 440 : 520;
+
+    osc.frequency.setValueAtTime(freq, ctx.currentTime);
+
+    if (kind === 'confirm') {
+      osc.frequency.setValueAtTime(880, ctx.currentTime + 0.12);
+    }
+
+    gain.gain.setValueAtTime(0.0001, ctx.currentTime);
+    gain.gain.exponentialRampToValueAtTime(0.055, ctx.currentTime + 0.015);
+    gain.gain.exponentialRampToValueAtTime(
+      0.0001,
+      ctx.currentTime + (kind === 'confirm' ? 0.35 : 0.09)
+    );
+
+    osc.connect(gain);
+    gain.connect(ctx.destination);
+
+    osc.start();
+    osc.stop(ctx.currentTime + (kind === 'confirm' ? 0.36 : 0.1));
+    osc.onended = () => ctx.close();
+  } catch (_) {}
+}
+
+async function rpc(name, args = {}) {
+  const {data, error} = await sb.rpc(name, args);
+  if (error) throw error;
+  return data;
+}
+
+function authUI() {
+  const logged = !!user;
+
+  $('login').classList.toggle('hidden', logged);
+  $('logout').classList.toggle('hidden', !logged);
+  $('app').classList.toggle('hidden', !logged);
+
+  if (logged) loadPortal();
+  else say('Aguardando autenticação.');
+}
+
+if (!window.supabase || !cfg.SUPABASE_URL || !cfg.SUPABASE_ANON_KEY) {
+  say('Configuração do Supabase ausente.');
+  return;
+}
+
+sb = window.supabase.createClient(
+  cfg.SUPABASE_URL,
+  cfg.SUPABASE_ANON_KEY,
+  {
+    auth: {
+      flowType: 'pkce',
+      detectSessionInUrl: true,
+      persistSession: true,
+      autoRefreshToken: true
+    }
+  }
+);
+
+sb.auth.onAuthStateChange((_event, session) => {
+  user = session?.user || null;
+  setTimeout(authUI, 0);
+});
+
+sb.auth.getSession().then(({data}) => {
+  user = data.session?.user || null;
+  authUI();
+}).catch(error => say(error.message));
+
+$('login').onclick = async () => {
+  const {error} = await sb.auth.signInWithOAuth({
+    provider: 'discord',
+    options: {
+      redirectTo: location.origin + location.pathname
+    }
+  });
+
+  if (error) say(error.message);
+};
+
+$('logout').onclick = () => sb.auth.signOut();
+
+async function loadPortal() {
+  try {
+    say('Carregando seu título eleitoral...');
+
+    const metadata = user.user_metadata || {};
+
+    const card = await rpc('ensure_voter_card', {
+      p_slug: cfg.TENANT_SLUG || 'mgrp',
+      p_display_name:
+        metadata.global_name ||
+        metadata.full_name ||
+        metadata.name ||
+        metadata.username ||
+        'Eleitor'
+    });
+
+    if (!card) throw new Error('Não foi possível emitir o título.');
+
+    $('votername').textContent = card.display_name || 'Eleitor';
+    $('titlenumber').textContent = card.title_number || 'Não disponível';
+    $('displayname').value = card.display_name || '';
+
+    await loadElections();
+    await loadBulletin();
+
+    say('Portal eleitoral carregado.');
+  } catch (error) {
+    say('Erro ao carregar: ' + error.message);
+  }
+}
+
+$('nameform').onsubmit = async event => {
+  event.preventDefault();
+
+  const name = $('displayname').value.trim();
+
+  if (name.length < 2 || name.length > 70) {
+    alert('O nome precisa ter entre 2 e 70 caracteres.');
     return;
   }
 
-  sb = window.supabase.createClient(
-    cfg.SUPABASE_URL,
-    cfg.SUPABASE_ANON_KEY,
-    {
-      auth: {
-        flowType: 'pkce',
-        detectSessionInUrl: true,
-        persistSession: true,
-        autoRefreshToken: true
-      }
-    }
-  );
-
-  function sound(kind = 'key') {
-    if (!$('soundtoggle')?.checked) return;
-
-    try {
-      const C = window.AudioContext || window.webkitAudioContext;
-      const c = new C();
-      const o = c.createOscillator();
-      const g = c.createGain();
-      const now = c.currentTime;
-
-      o.type = 'sine';
-      o.frequency.setValueAtTime(
-        kind === 'confirm' ? 660 :
-        kind === 'correct' ? 330 :
-        kind === 'blank' ? 440 : 520,
-        now
-      );
-
-      if (kind === 'confirm') {
-        o.frequency.setValueAtTime(880, now + .09);
-      }
-
-      g.gain.setValueAtTime(.0001, now);
-      g.gain.exponentialRampToValueAtTime(.045, now + .012);
-      g.gain.exponentialRampToValueAtTime(
-        .0001, now + (kind === 'confirm' ? .24 : .075)
-      );
-
-      o.connect(g);
-      g.connect(c.destination);
-      o.start(now);
-      o.stop(now + (kind === 'confirm' ? .26 : .09));
-      o.onended = () => c.close();
-    } catch (_) {}
-  }
-
-  async function rpc(n, a = {}) {
-    const { data, error } = await sb.rpc(n, a);
-    if (error) throw error;
-    return data;
-  }
-
-  function authUI() {
-    const ok = !!user;
-
-    $('login').classList.toggle('hidden', ok);
-    $('logout').classList.toggle('hidden', !ok);
-    $('app').classList.toggle('hidden', !ok);
-
-    if (ok) loadPortal();
-    else say('Aguardando autenticação.');
-  }
-
-  sb.auth.onAuthStateChange((_e, s) => {
-    user = s?.user || null;
-    setTimeout(authUI, 0);
-  });
-
-  sb.auth.getSession()
-    .then(({ data }) => {
-      user = data.session?.user || null;
-      authUI();
-    })
-    .catch(e => say(e.message));
-
-  $('login').onclick = async () => {
-    const { error } = await sb.auth.signInWithOAuth({
-      provider: 'discord',
-      options: {
-        redirectTo: location.origin + location.pathname
-      }
+  try {
+    const card = await rpc('update_my_voter_name', {
+      p_slug: cfg.TENANT_SLUG || 'mgrp',
+      p_display_name: name
     });
 
-    if (error) say(error.message);
-  };
+    $('votername').textContent = card.display_name;
+    $('displayname').value = card.display_name;
 
-  $('logout').onclick = () => sb.auth.signOut();
+    say('Nome do título atualizado com sucesso.');
+    alert('Nome atualizado com sucesso!');
+  } catch (error) {
+    alert('Erro ao atualizar nome: ' + error.message);
+  }
+};
 
-  async function loadPortal() {
-    try {
-      say('Carregando título eleitoral...');
+async function loadElections() {
+  const {data: tenant, error: tenantError} = await sb
+    .from('tenants')
+    .select('id')
+    .eq('slug', cfg.TENANT_SLUG || 'mgrp')
+    .single();
 
-      const meta = user.user_metadata || {};
+  if (tenantError) throw tenantError;
 
-      const card = await rpc('ensure_voter_card', {
-        p_slug: cfg.TENANT_SLUG || 'mgrp',
-        p_display_name:
-          meta.global_name ||
-          meta.full_name ||
-          meta.name ||
-          'Eleitor'
-      });
+  const {data, error} = await sb
+    .from('elections')
+    .select('id,name,status,description,created_at')
+    .eq('tenant_id', tenant.id)
+    .in('status', ['open','paused','voting_closed','published'])
+    .order('created_at', {ascending:false});
 
-      $('votername').textContent = card.display_name;
-      $('titlenumber').textContent = card.title_number;
-      $('displayname').value = card.display_name;
+  if (error) throw error;
 
-      const { data: t, error: te } = await sb
-        .from('tenants')
-        .select('id')
-        .eq('slug', cfg.TENANT_SLUG || 'mgrp')
-        .single();
+  const elections = data || [];
+  const active = elections.find(e => e.status === 'open' || e.status === 'paused');
 
-      if (te) throw te;
+  if (active) {
+    await startBallot(active);
+  } else {
+    currentElection = null;
 
-      const { data, error } = await sb
-        .from('elections')
-        .select('id,name,status,description')
-        .eq('tenant_id', t.id)
-        .in('status', ['open', 'paused', 'voting_closed', 'published'])
-        .order('created_at', { ascending: false });
+    $('electionarea').innerHTML = elections.length
+      ? elections.map(e => `
+        <div class="election-item">
+          <span class="badge">${statusLabel(e.status)}</span>
+          <h3>${esc(e.name)}</h3>
+          <p>${esc(e.description || 'Eleição da comunidade.')}</p>
+          <small>Votação indisponível no momento.</small>
+        </div>
+      `).join('')
+      : '<div class="empty-state">Nenhuma eleição disponível no momento.</div>';
+  }
+}
 
-      if (error) throw error;
+function statusLabel(status) {
+  return {
+    open:'VOTAÇÃO ABERTA',
+    paused:'VOTAÇÃO PAUSADA',
+    voting_closed:'URNAS FECHADAS',
+    published:'RESULTADO PUBLICADO'
+  }[status] || status;
+}
 
-      const e = (data || []).find(x =>
-        ['open', 'paused'].includes(x.status)
-      );
+async function startBallot(election) {
+  currentElection = election;
+  activeOffice = 0;
+  ballotValue = '';
 
-      if (e) {
-        await startBallot(e);
-      } else if (data?.length) {
-        $('electionarea').innerHTML = `
-          <span class="badge">
-            ${data[0].status === 'published'
-              ? 'ELEIÇÃO ENCERRADA'
-              : 'URNAS FECHADAS'}
-          </span>
-          <p>${esc(data[0].name)}</p>
-          <p>Não há votação aberta neste momento.</p>
-        `;
-      } else {
-        $('electionarea').textContent =
-          'Nenhuma eleição disponível no momento.';
-      }
+  const {data, error} = await sb
+    .from('election_offices')
+    .select('id,name,display_order')
+    .eq('election_id', election.id)
+    .eq('active', true)
+    .order('display_order');
 
-      const pub = (data || []).find(x => x.status === 'published');
-      if (pub) loadBulletin(pub);
+  if (error) throw error;
 
-      say('Título eleitoral carregado.');
-    } catch (e) {
-      say('Não foi possível carregar o portal: ' + e.message);
-    }
+  offices = data || [];
+
+  if (!offices.length) {
+    $('electionarea').innerHTML =
+      '<div class="empty-state">Esta eleição ainda não possui cargos cadastrados.</div>';
+    return;
   }
 
-  $('nameform').onsubmit = async ev => {
-    ev.preventDefault();
-
-    try {
-      const c = await rpc('update_my_voter_name', {
-        p_slug: cfg.TENANT_SLUG || 'mgrp',
-        p_display_name: $('displayname').value.trim()
-      });
-
-      $('votername').textContent =
-        c.display_name || $('displayname').value.trim();
-
-      say('Nome do título atualizado.');
-    } catch (e) {
-      alert('Não foi possível atualizar o nome: ' + e.message);
-    }
-  };
-
-  async function startBallot(e) {
-    currentElection = e;
-
-    const { data, error } = await sb
-      .from('election_offices')
-      .select('id,name,display_order')
-      .eq('election_id', e.id)
-      .eq('active', true)
-      .order('display_order');
-
-    if (error) throw error;
-
-    offices = data || [];
-    activeOffice = 0;
-    ballotValue = '';
-
-    renderOffice();
-  }
-
-  async function renderOffice() {
-    if (!currentElection) return;
-
-    if (currentElection.status === 'paused') {
-      $('electionarea').innerHTML = `
-        <span class="badge">VOTAÇÃO PAUSADA</span>
-        <p>${esc(currentElection.name)}</p>
-      `;
-      return;
-    }
-
-    if (activeOffice >= offices.length) {
-      $('electionarea').innerHTML = `
-        <h2>FIM</h2>
-        <p>Votação concluída. Obrigado por participar.</p>
-      `;
-      sound('confirm');
-      return;
-    }
-
-    const o = offices[activeOffice];
-
-    const { data: c, error } = await sb
-      .from('candidates')
-      .select('id,number,name,party,photo_url')
-      .eq('office_id', o.id)
-      .eq('active', true)
-      .order('number');
-
-    if (error) throw error;
-
+  if (election.status === 'paused') {
     $('electionarea').innerHTML = `
-      <div class="ballot-device">
-        <div class="ballot-screen">
-          <small>SES-G · SIMULAÇÃO ELEITORAL</small>
-          <h2>${esc(o.name)}</h2>
-          <p>Digite o número do candidato:</p>
+      <div class="paused-box">
+        <span class="badge">VOTAÇÃO PAUSADA</span>
+        <h3>${esc(election.name)}</h3>
+        <p>A votação está temporariamente interrompida.</p>
+      </div>`;
+    return;
+  }
 
-          <div class="ballot-display" id="ballotDisplay">
-            ＿ ＿ ＿ ＿ ＿
+  await renderOffice();
+}
+
+async function renderOffice() {
+  if (!currentElection) return;
+
+  if (activeOffice >= offices.length) {
+    $('electionarea').innerHTML = `
+      <div class="success-box">
+        <div class="success-icon">✓</div>
+        <h2>Votação concluída!</h2>
+        <p>Obrigado por participar do processo eleitoral.</p>
+      </div>`;
+    sound('confirm');
+    return;
+  }
+
+  const office = offices[activeOffice];
+
+  const {data, error} = await sb
+    .from('candidates')
+    .select('id,number,name,party,photo_url,running_mate')
+    .eq('office_id', office.id)
+    .eq('active', true)
+    .order('number');
+
+  if (error) throw error;
+
+  candidates = data || [];
+  ballotValue = '';
+  busy = false;
+
+  $('electionarea').innerHTML = `
+    <div class="election-heading">
+      <span class="badge">VOTAÇÃO ABERTA</span>
+      <h2>${esc(currentElection.name)}</h2>
+      <p>Cargo: <strong>${esc(office.name)}</strong></p>
+    </div>
+
+    <div class="ballot-device">
+      <div class="ballot-brand">
+        <strong>JUSTIÇA ELEITORAL SIMULADA</strong>
+        <span>SES-G</span>
+      </div>
+
+      <div class="ballot-screen">
+        <div class="screen-header">
+          <span>SEU VOTO PARA</span>
+          <strong>${esc(office.name.toUpperCase())}</strong>
+        </div>
+
+        <div class="ballot-content">
+          <div class="number-area">
+            <p>NÚMERO</p>
+            <div id="ballotDisplay" class="ballot-display">＿ ＿ ＿ ＿ ＿</div>
+            <div id="ballotCandidate" class="ballot-candidate">
+              Digite o número do candidato
+            </div>
           </div>
 
-          <div id="ballotCandidate" class="ballot-candidate">
-            Aguardando número
+          <div id="candidatePhotoArea" class="candidate-photo-area">
+            <div class="photo-placeholder">FOTO</div>
           </div>
+        </div>
 
+        <div class="screen-footer">
+          Acompanhe a identificação do candidato na tela.
+        </div>
+      </div>
+
+      <div class="ballot-lower">
+        <div class="keypad-area">
+          <div class="keypad-label">TECLADO NUMÉRICO</div>
           <div class="ballot-keys" id="realKeypad">
             ${['1','2','3','4','5','6','7','8','9','BRANCO','0','⌫']
               .map(k => `<button type="button" data-key="${k}">${k}</button>`)
               .join('')}
           </div>
+        </div>
 
-          <div class="ballot-actions">
-            <button type="button" id="ballotCorrect">CORRIGE</button>
-            <button type="button" id="ballotConfirm">CONFIRMA</button>
-          </div>
-
-          <small>Voto anônimo · Cargo ${activeOffice + 1} de ${offices.length}</small>
+        <div class="ballot-controls">
+          <div class="control-label">CONFIRME SEU VOTO</div>
+          <button type="button" id="ballotCorrect" class="correct-button">CORRIGE</button>
+          <button type="button" id="ballotConfirm" class="confirm-button">CONFIRMA</button>
         </div>
       </div>
-    `;
+      <div class="ballot-progress">
+        CARGO ${activeOffice + 1} DE ${offices.length}
+      </div>
+    </div>
+  `;
 
-    const update = () => {
-      $('ballotDisplay').textContent =
-        ballotValue || '＿ ＿ ＿ ＿ ＿';
+  function update() {
+    $('ballotDisplay').textContent =
+      ballotValue === 'BRANCO' ? 'BRANCO' :
+      ballotValue ? ballotValue.padEnd(5, '＿').split('').join(' ') :
+      '＿ ＿ ＿ ＿ ＿';
 
-      const candidate = (c || []).find(x =>
-        x.number === ballotValue
-      );
+    const candidate = candidates.find(c =>
+      String(c.number) === ballotValue
+    );
 
-      $('ballotCandidate').textContent =
-        ballotValue === 'BRANCO'
-          ? 'VOTO EM BRANCO'
-          : candidate
-            ? `${candidate.name} · ${candidate.party || ''}`
-            : ballotValue
-              ? 'Número não encontrado'
-              : 'Aguardando número';
-    };
+    const nameArea = $('ballotCandidate');
+    const photoArea = $('candidatePhotoArea');
 
-    $('realKeypad').onclick = ev => {
-      const b = ev.target.closest('[data-key]');
-      if (!b) return;
+    if (ballotValue === 'BRANCO') {
+      nameArea.innerHTML = '<strong>VOTO EM BRANCO</strong>';
+      photoArea.innerHTML = '<div class="photo-placeholder">BRANCO</div>';
+    } else if (candidate) {
+      nameArea.innerHTML = `
+        <strong>${esc(candidate.name)}</strong>
+        <span>${esc(candidate.party || 'Partido não informado')}</span>
+        ${candidate.running_mate ? `<small>Vice: ${esc(candidate.running_mate)}</small>` : ''}
+      `;
 
-      const k = b.dataset.key;
+      photoArea.innerHTML = candidate.photo_url
+        ? `<img src="${esc(candidate.photo_url)}" alt="Foto de ${esc(candidate.name)}" onerror="this.style.display='none'">`
+        : '<div class="photo-placeholder">FOTO NÃO CADASTRADA</div>';
+    } else if (ballotValue) {
+      nameArea.textContent = 'NÚMERO NÃO ENCONTRADO';
+      photoArea.innerHTML = '<div class="photo-placeholder">?</div>';
+    } else {
+      nameArea.textContent = 'Digite o número do candidato';
+      photoArea.innerHTML = '<div class="photo-placeholder">FOTO</div>';
+    }
+  }
 
-      if (k === '⌫') {
-        ballotValue = ballotValue.slice(0, -1);
-      } else if (k === 'BRANCO') {
-        ballotValue = 'BRANCO';
-      } else if (
-        ballotValue !== 'BRANCO' &&
-        ballotValue.length < 5
-      ) {
-        ballotValue += k;
-      }
+  $('realKeypad').onclick = event => {
+    const button = event.target.closest('[data-key]');
+    if (!button || busy) return;
 
-      sound();
-      update();
-    };
+    const key = button.dataset.key;
 
-    $('ballotCorrect').onclick = () => {
-      ballotValue = '';
-      sound('correct');
-      update();
-    };
-
-    $('ballotConfirm').onclick = async () => {
-      const candidate = (c || []).find(x =>
-        x.number === ballotValue
-      );
-
-      if (ballotValue !== 'BRANCO' && !candidate) {
-        alert('Número inválido. Confira o número do candidato.');
-        return;
-      }
-
-      if (!confirm(
-        'Confirma este voto? Depois de confirmado, não será possível alterá-lo.'
-      )) return;
-
-      try {
-        await rpc('sesg_cast_vote', {
-          p_election: currentElection.id,
-          p_office: o.id,
-          p_choice: ballotValue
-        });
-
-        sound('confirm');
-        activeOffice++;
-        ballotValue = '';
-
-        await renderOffice();
-      } catch (err) {
-        alert('Não foi possível registrar o voto: ' + err.message);
-      }
-    };
+    if (key === '⌫') {
+      ballotValue = ballotValue.slice(0, -1);
+    } else if (key === 'BRANCO') {
+      ballotValue = 'BRANCO';
+      sound('blank');
+    } else if (ballotValue !== 'BRANCO' && ballotValue.length < 5) {
+      ballotValue += key;
+      sound('key');
+    }
 
     update();
-  }
+  };
 
-  async function loadBulletin(e) {
+  $('ballotCorrect').onclick = () => {
+    if (busy) return;
+    ballotValue = '';
+    sound('correct');
+    update();
+  };
+
+  $('ballotConfirm').onclick = async () => {
+    if (busy) return;
+
+    const candidate = candidates.find(c =>
+      String(c.number) === ballotValue
+    );
+
+    if (ballotValue !== 'BRANCO' && !candidate) {
+      alert('Número inválido. Digite um número de candidato válido ou escolha BRANCO.');
+      return;
+    }
+
+    if (!confirm('Confirma seu voto? Esta operação não poderá ser desfeita.')) {
+      return;
+    }
+
+    busy = true;
+
     try {
-      const rows = await rpc('get_public_last_bulletin', {
-        p_slug: cfg.TENANT_SLUG || 'mgrp'
+      await rpc('sesg_cast_vote', {
+        p_election: currentElection.id,
+        p_office: office.id,
+        p_choice: ballotValue
       });
 
-      $('lastbulletin').innerHTML =
-        '<b>' + esc(e.name) + '</b>' +
-        (rows || []).map(r => `
-          <div class="resultrow">
-            <b>${esc(r.office_name)}</b><br>
-            ${esc(r.candidate_name || 'Votos em branco/nulos')}:
-            ${r.votes || 0}
+      sound('confirm');
+      activeOffice++;
+      ballotValue = '';
+
+      await renderOffice();
+    } catch (error) {
+      busy = false;
+      alert('Não foi possível registrar o voto: ' + error.message);
+    }
+  };
+
+  update();
+}
+
+async function loadBulletin() {
+  try {
+    const result = await rpc('get_public_last_bulletin', {
+      p_slug: cfg.TENANT_SLUG || 'mgrp'
+    });
+
+    if (!result) {
+      $('lastbulletin').textContent = 'Nenhum boletim publicado.';
+      return;
+    }
+
+    const officesResult = result.offices || [];
+
+    $('lastbulletin').innerHTML = `
+      <div class="bulletin-header">
+        <span class="badge">RESULTADO PUBLICADO</span>
+        <h3>${esc(result.election || 'Eleição')}</h3>
+        <small>Publicação: ${result.published_at
+          ? new Date(result.published_at).toLocaleString('pt-BR')
+          : 'Data não informada'}</small>
+      </div>
+
+      ${officesResult.map(office => {
+        const votes = office.votes || [];
+        const total = votes.reduce((sum, item) => sum + Number(item.votes || 0), 0)
+          + Number(office.blank || 0);
+
+        return `
+          <div class="result-office">
+            <h3>${esc(office.office)}</h3>
+            ${votes.map((candidate, index) => {
+              const percent = total
+                ? (Number(candidate.votes) / total * 100).toFixed(1)
+                : 0;
+
+              return `
+                <div class="resultrow">
+                  <div class="result-info">
+                    <strong>${esc(candidate.number)} · ${esc(candidate.candidate)}</strong>
+                    <span>${Number(candidate.votes)} votos · ${percent}%</span>
+                  </div>
+                  <div class="result-bar">
+                    <span style="width:${percent}%"></span>
+                  </div>
+                </div>
+              `;
+            }).join('')}
+            <p>Votos em branco: ${Number(office.blank || 0)}</p>
           </div>
-        `).join('');
-    } catch (_) {
-      $('lastbulletin').textContent = 'Boletim indisponível.';
-    }
+        `;
+      }).join('')}
+    `;
+  } catch (error) {
+    $('lastbulletin').textContent =
+      'Não foi possível carregar o boletim: ' + error.message;
+  }
+}
+
+const training = {
+  '01':'Ana Exemplo — candidata fictícia',
+  '02':'Bruno Modelo — candidato fictício',
+  '10':'Carla Simulação — candidata fictícia',
+  '22':'Daniel Treinamento — candidato fictício'
+};
+
+$('keypad').onclick = event => {
+  const button = event.target.closest('button');
+  if (!button) return;
+
+  const input = $('trainnumber');
+  const value = button.textContent;
+
+  if (value === '⌫') {
+    input.value = input.value.slice(0, -1);
+  } else if (value === 'BRANCO') {
+    input.value = 'BRANCO';
+  } else if (input.value !== 'BRANCO' && input.value.length < 5) {
+    input.value += value;
   }
 
-  const training = {
-    '01': 'Ana Exemplo — candidata fictícia',
-    '02': 'Bruno Modelo — candidato fictício',
-    '10': 'Carla Simulação — candidata fictícia',
-    '22': 'Daniel Treinamento — candidato fictício'
-  };
+  sound('key');
+  updateTraining();
+};
 
-  function trainBeep() {
-    sound('key');
-  }
+$('trainnumber').oninput = updateTraining;
 
-  $('keypad').onclick = e => {
-    const b = e.target.closest('button');
-    if (!b) return;
+function updateTraining() {
+  const value = $('trainnumber').value.trim();
 
-    const v = b.textContent;
-    const i = $('trainnumber');
+  $('trainfeedback').textContent =
+    value === 'BRANCO'
+      ? 'VOTO EM BRANCO — SIMULAÇÃO'
+      : training[value] ||
+        (value
+          ? 'Candidato fictício não encontrado.'
+          : 'Digite um número para conhecer o candidato fictício.');
+}
 
-    if (v === '⌫') {
-      i.value = i.value.slice(0, -1);
-    } else if (v === 'BRANCO') {
-      i.value = 'BRANCO';
-    } else if (i.value.length < 5) {
-      i.value += v;
-    }
+$('trainconfirm').onclick = () => {
+  sound('confirm');
+  alert('SIMULAÇÃO CONCLUÍDA. VOTO NÃO REGISTRADO. Nenhum dado foi enviado ao banco de dados.');
+};
 
-    trainBeep();
-
-    $('trainfeedback').textContent =
-      training[i.value] ||
-      (i.value
-        ? 'Candidato fictício não encontrado.'
-        : 'Digite um número para conhecer o candidato fictício.');
-  };
-
-  $('trainconfirm').onclick = () => {
-    sound('confirm');
-    alert(
-      'SIMULAÇÃO CONCLUÍDA. VOTO NÃO REGISTRADO. Nenhum dado foi enviado ao banco de dados.'
-    );
-  };
 })();
