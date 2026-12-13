@@ -95,25 +95,6 @@ function sound(kind = 'key') {
     console.warn('Erro no áudio da urna:', error);
   }
 }
-  if (!$('soundtoggle')?.checked) return;
-
-  try {
-    const Audio = window.AudioContext || window.webkitAudioContext;
-    const ctx = new Audio();
-    const osc = ctx.createOscillator();
-    const gain = ctx.createGain();
-
-    osc.type = 'sine';
-
-    const freq = kind === 'confirm' ? 660 :
-                 kind === 'correct' ? 330 :
-                 kind === 'blank' ? 440 : 520;
-
-    osc.frequency.setValueAtTime(freq, ctx.currentTime);
-
-    if (kind === 'confirm') {
-      osc.frequency.setValueAtTime(880, ctx.currentTime + 0.12);
-    }
 
     gain.gain.setValueAtTime(0.0001, ctx.currentTime);
     gain.gain.exponentialRampToValueAtTime(0.055, ctx.currentTime + 0.015);
