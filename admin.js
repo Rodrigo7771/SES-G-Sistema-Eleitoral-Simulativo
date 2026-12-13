@@ -800,4 +800,80 @@ reopenButton.classList.toggle(
   }
 
   boot();
+  // ==========================================
+// EXCLUSÃO DEFINITIVA DE ELEIÇÕES - SES-G
+// ==========================================
+
+(() => {
+    const electionSelect = $('electionSelect');
+
+    if (!electionSelect) return;
+
+    // Evita duplicar o botão.
+    if ($('deleteElectionButton')) return;
+
+    const deleteButton = document.createElement('button');
+
+    deleteButton.id = 'deleteElectionButton';
+    deleteButton.type = 'button';
+    deleteButton.textContent = '🗑️ Excluir eleição';
+
+    deleteButton.style.cssText = `
+        margin: 10px 0;
+        padding: 11px 18px;
+        border: none;
+        border-radius: 7px;
+        background: #b42318;
+        color: white;
+        font-weight: bold;
+        cursor: pointer;
+    `;
+
+    electionSelect.insertAdjacentElement('afterend', deleteButton);
+
+    deleteButton.addEventListener('click', async () => {
+        const electionId = electionSelect.value;
+
+        if (!electionId) {
+            alert('Selecione uma eleição primeiro.');
+            return;
+        }
+
+        const electionName =
+            electionSelect.selectedOptions[0]?.textContent?.trim()
+            || 'Eleição selecionada';
+
+        const confirmed = confirm(
+            `ATENÇÃO!\n\n` +
+            `Você está prestes a excluir definitivamente:\n\n` +
+            `${electionName}\n\n` +
+            `Todos os cargos, candidatos, votos e participações ` +
+            `desta eleição serão apagados.\n\n` +
+            `Essa operação não poderá ser desfeita.\n\n` +
+            `Deseja realmente continuar?`
+        );
+
+        if (!confirmed) return;
+
+        try {
+            deleteButton.disabled = true;
+            deleteButton.textContent = 'Excluindo...';
+
+            await rpc('sesg_delete_election', {
+                p_slug: slug,
+                p_election: electionId
+            });
+
+            alert('Eleição excluída com sucesso!');
+
+            await loadElections();
+
+        } catch (error) {
+            errorMessage(error);
+
+        } finally {
+            deleteButton.disabled = false;
+            deleteButton.textContent = '🗑️ Excluir eleição';
+        }
+    });
 })();
