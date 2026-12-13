@@ -96,22 +96,6 @@ function sound(kind = 'key') {
   }
 }
 
-    gain.gain.setValueAtTime(0.0001, ctx.currentTime);
-    gain.gain.exponentialRampToValueAtTime(0.055, ctx.currentTime + 0.015);
-    gain.gain.exponentialRampToValueAtTime(
-      0.0001,
-      ctx.currentTime + (kind === 'confirm' ? 0.35 : 0.09)
-    );
-
-    osc.connect(gain);
-    gain.connect(ctx.destination);
-
-    osc.start();
-    osc.stop(ctx.currentTime + (kind === 'confirm' ? 0.36 : 0.1));
-    osc.onended = () => ctx.close();
-  } catch (_) {}
-}
-
 async function rpc(name, args = {}) {
   const {data, error} = await sb.rpc(name, args);
   if (error) throw error;
