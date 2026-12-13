@@ -444,12 +444,12 @@ reopenButton.classList.toggle(
       event.preventDefault();
 
       try {
-        await rpc('sesg_set_member', {
-          p_slug: slug,
-          p_user_id: $('memberUid').value.trim(),
-          p_role: $('memberRole').value,
-          p_permissions: {}
-        });
+       await rpc('sesg_set_member_by_discord', {
+  p_slug: slug,
+  p_discord_id: $('memberUid').value.trim(),
+  p_role: $('memberRole').value,
+  p_permissions: {}
+});
 
         $('memberForm').reset();
         alert('Acesso atualizado com sucesso.');
