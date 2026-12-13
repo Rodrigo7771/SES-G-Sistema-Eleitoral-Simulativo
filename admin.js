@@ -875,5 +875,6 @@ reopenButton.classList.toggle(
             deleteButton.disabled = false;
             deleteButton.textContent = '🗑️ Excluir eleição';
         }
-    });
+     });
+})();
 })();
