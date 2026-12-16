@@ -62,9 +62,11 @@
   function clearTenantView(message = 'Selecione uma comunidade.') {
     if ($('tenantTitle')) $('tenantTitle').textContent = '';
     if ($('tenantStats')) $('tenantStats').textContent = '';
+
     if ($('electionSelect')) {
       $('electionSelect').innerHTML = '<option value="">Selecione</option>';
     }
+
     if ($('candidateOffice')) $('candidateOffice').innerHTML = '';
     if ($('candidateList')) $('candidateList').innerHTML = '';
     if ($('electionDetail')) $('electionDetail').textContent = message;
@@ -221,73 +223,75 @@
       ).join('');
     }
 
+    // EXIBIÇÃO DOS CARGOS E BOTÃO DE EXCLUSÃO
+
     if ($('electionDetail')) {
-  const mayDeleteOffice = developer || tenantAdmin;
+      const mayDeleteOffice = developer || tenantAdmin;
 
-  $('electionDetail').innerHTML = offices.map(o =>
-    `<div class="resultrow">
-      <b>${Number(o.display_order)}. ${esc(o.name)}</b> ·
-      ${Number(o.seats)} vaga(s)
+      $('electionDetail').innerHTML = offices.map(o =>
+        `<div class="resultrow">
+          <b>${Number(o.display_order)}. ${esc(o.name)}</b> ·
+          ${Number(o.seats)} vaga(s)
 
-      ${mayDeleteOffice ? `
-        <button
-          type="button"
-          data-delete-office="${esc(o.id)}"
-          data-office-name="${esc(o.name)}"
-          style="
-            margin-left:12px;
-            background:#b42318;
-            color:white;
-            border:0;
-            padding:6px 10px;
-            border-radius:5px;
-            cursor:pointer;
-          ">
-          🗑️ Excluir cargo
-        </button>
-      ` : ''}
-    </div>`
-  ).join('') || 'Adicione cargos à eleição.';
-}
+          ${mayDeleteOffice ? `
+            <button
+              type="button"
+              data-delete-office="${esc(o.id)}"
+              data-office-name="${esc(o.name)}"
+              style="
+                margin-left:12px;
+                background:#b42318;
+                color:white;
+                border:0;
+                padding:6px 10px;
+                border-radius:5px;
+                cursor:pointer;
+              ">
+              🗑️ Excluir cargo
+            </button>
+          ` : ''}
+        </div>`
+      ).join('') || 'Adicione cargos à eleição.';
+    }
+
+    // EVENTOS DOS BOTÕES DE EXCLUSÃO DE CARGO
+
     document.querySelectorAll('[data-delete-office]').forEach(button => {
-  button.addEventListener('click', async () => {
+      button.addEventListener('click', async () => {
+        const officeId = button.dataset.deleteOffice;
+        const officeName = button.dataset.officeName;
+        const electionId = $('electionSelect')?.value;
 
-    const officeId = button.dataset.deleteOffice;
-    const officeName = button.dataset.officeName;
-    const electionId = $('electionSelect')?.value;
+        if (!confirm(
+          `Deseja realmente excluir o cargo "${officeName}"?\n\n` +
+          `Os candidatos cadastrados neste cargo também serão excluídos.\n\n` +
+          `Esta operação não poderá ser desfeita.`
+        )) {
+          return;
+        }
 
-    if (!confirm(
-      `Deseja realmente excluir o cargo "${officeName}"?\n\n` +
-      `Os candidatos cadastrados neste cargo também serão excluídos.\n\n` +
-      `Esta operação não poderá ser desfeita.`
-    )) {
-      return;
-    }
+        try {
+          button.disabled = true;
+          button.textContent = 'Excluindo...';
 
-    try {
-      button.disabled = true;
-      button.textContent = 'Excluindo...';
+          await rpc('sesg_delete_office', {
+            p_election: electionId,
+            p_office: officeId
+          });
 
-      await rpc('sesg_delete_office', {
-        p_election: electionId,
-        p_office: officeId
+          alert('Cargo excluído com sucesso!');
+
+          await loadElection();
+
+          say('Cargo removido da eleição.');
+
+        } catch (error) {
+          errorMessage(error);
+          button.disabled = false;
+          button.textContent = '🗑️ Excluir cargo';
+        }
       });
-
-      alert('Cargo excluído com sucesso!');
-
-      await loadElection();
-
-      say('Cargo removido da eleição.');
-
-    } catch (error) {
-      errorMessage(error);
-      button.disabled = false;
-      button.textContent = '🗑️ Excluir cargo';
-    }
-
-  });
-});
-}
+    });
 
     await loadCandidates();
 
@@ -298,72 +302,81 @@
     setCardVisible('officeForm', mayManage);
     setCardVisible('candidateForm', mayManage);
 
+    // CONTROLE DOS ESTADOS DA ELEIÇÃO
+
+    const allowed = {
+      draft: ['open'],
+      scheduled: ['open'],
+      open: ['paused', 'voting_closed'],
+      paused: ['open', 'voting_closed'],
+      voting_closed: ['published'],
+      published: []
+    };
+
     document.querySelectorAll('[data-state]').forEach(button => {
       button.classList.toggle('hidden', !mayManage);
 
       const target = button.dataset.state;
 
-      const allowed = {
-        draft: ['open'],
-        scheduled: ['open'],
-        open: ['paused', 'voting_closed'],
-        paused: ['open', 'voting_closed'],
-        voting_closed: ['published'],
-        published: []
-      };
-
       button.disabled = !(allowed[status] || []).includes(target);
     });
-// Botão de reabertura de eleição
-let reopenButton = $('reopenElectionButton');
 
-if (!reopenButton && $('electionSelect')) {
-  reopenButton = document.createElement('button');
+    // BOTÃO DE REABERTURA
 
-  reopenButton.id = 'reopenElectionButton';
-  reopenButton.type = 'button';
-  reopenButton.textContent = 'REABRIR ELEIÇÃO';
+    let reopenButton = $('reopenElectionButton');
 
-  reopenButton.style.marginTop = '12px';
+    if (!reopenButton && $('electionSelect')) {
+      reopenButton = document.createElement('button');
 
-  $('electionSelect').insertAdjacentElement(
-    'afterend',
-    reopenButton
-  );
+      reopenButton.id = 'reopenElectionButton';
+      reopenButton.type = 'button';
+      reopenButton.textContent = 'REABRIR ELEIÇÃO';
+      reopenButton.style.marginTop = '12px';
 
-  reopenButton.addEventListener('click', async () => {
-    const electionId = $('electionSelect')?.value;
+      $('electionSelect').insertAdjacentElement(
+        'afterend',
+        reopenButton
+      );
 
-    if (!electionId) return;
+      reopenButton.addEventListener('click', async () => {
+        const electionId = $('electionSelect')?.value;
 
-    if (!confirm(
-      'Deseja realmente reabrir esta eleição?\n\n' +
-      'Os votos anteriores serão preservados. ' +
-      'Eleitores que já votaram em determinado cargo não poderão votar novamente nele.'
-    )) {
-      return;
-    }
+        if (!electionId) return;
 
-    try {
-      await rpc('sesg_reopen_election', {
-        p_election: electionId
+        if (!confirm(
+          'Deseja realmente reabrir esta eleição?\n\n' +
+          'Os votos anteriores serão preservados. ' +
+          'Eleitores que já votaram em determinado cargo não poderão votar novamente nele.'
+        )) {
+          return;
+        }
+
+        try {
+          await rpc('sesg_reopen_election', {
+            p_election: electionId
+          });
+
+          alert('Eleição reaberta com sucesso!');
+
+          await loadElections(electionId);
+
+          say('Eleição reaberta.');
+
+        } catch (error) {
+          errorMessage(error);
+        }
       });
-
-      alert('Eleição reaberta com sucesso!');
-
-      await loadElections(electionId);
-
-      say('Eleição reaberta.');
-    } catch (error) {
-      errorMessage(error);
     }
-  });
-}
 
-reopenButton.classList.toggle(
-  'hidden',
-  !(mayManage && ['voting_closed', 'published'].includes(status))
-);
+    if (reopenButton) {
+      reopenButton.classList.toggle(
+        'hidden',
+        !(mayManage && ['voting_closed', 'published'].includes(status))
+      );
+    }
+
+    // APURAÇÃO
+
     if (['voting_closed', 'published'].includes(status)) {
       try {
         const rows = await rpc('sesg_results', {
@@ -371,11 +384,13 @@ reopenButton.classList.toggle(
         });
 
         renderResults(rows || []);
+
       } catch (error) {
         if ($('results')) {
           $('results').textContent = 'Apuração indisponível para este perfil.';
         }
       }
+
     } else if ($('results')) {
       $('results').textContent =
         'A apuração será liberada conforme as regras de fechamento e publicação.';
@@ -467,6 +482,7 @@ reopenButton.classList.toggle(
           });
 
           await loadCandidates();
+
         } catch (error) {
           errorMessage(error);
         }
@@ -494,28 +510,35 @@ reopenButton.classList.toggle(
         await loadTenant();
 
         say('Comunidade cadastrada.');
+
       } catch (error) {
         errorMessage(error);
       }
     });
+
+    // GERENCIAR EQUIPE
 
     $('memberForm')?.addEventListener('submit', async event => {
       event.preventDefault();
 
       try {
-       await rpc('sesg_set_member_by_discord', {
-  p_slug: slug,
-  p_discord_id: $('memberUid').value.trim(),
-  p_role: $('memberRole').value,
-  p_permissions: {}
-});
+        await rpc('sesg_set_member_by_discord', {
+          p_slug: slug,
+          p_discord_id: $('memberUid').value.trim(),
+          p_role: $('memberRole').value,
+          p_permissions: {}
+        });
 
         $('memberForm').reset();
+
         alert('Acesso atualizado com sucesso.');
+
       } catch (error) {
         errorMessage(error);
       }
     });
+
+    // PESQUISAR ELEITORES
 
     $('searchVoters')?.addEventListener('submit', async event => {
       event.preventDefault();
@@ -542,10 +565,13 @@ reopenButton.classList.toggle(
               : ''}
           </div>`
         ).join('') || 'Nenhum eleitor encontrado.';
+
       } catch (error) {
         errorMessage(error);
       }
     });
+
+    // CRIAR ELEIÇÃO
 
     $('electionForm')?.addEventListener('submit', async event => {
       event.preventDefault();
@@ -562,6 +588,7 @@ reopenButton.classList.toggle(
         await loadElections();
 
         say('Eleição criada.');
+
       } catch (error) {
         errorMessage(error);
       }
@@ -570,6 +597,8 @@ reopenButton.classList.toggle(
     $('electionSelect')?.addEventListener('change', () => {
       loadElection().catch(errorMessage);
     });
+
+    // ADICIONAR CARGO
 
     $('officeForm')?.addEventListener('submit', async event => {
       event.preventDefault();
@@ -593,10 +622,13 @@ reopenButton.classList.toggle(
         await loadElection();
 
         say('Cargo adicionado.');
+
       } catch (error) {
         errorMessage(error);
       }
     });
+
+    // ADICIONAR CANDIDATO
 
     $('candidateForm')?.addEventListener('submit', async event => {
       event.preventDefault();
@@ -659,10 +691,13 @@ reopenButton.classList.toggle(
         await loadCandidates();
 
         say('Candidato cadastrado.');
+
       } catch (error) {
         errorMessage(error);
       }
     });
+
+    // ALTERAR ESTADO DA ELEIÇÃO
 
     document.querySelectorAll('[data-state]').forEach(button => {
       button.addEventListener('click', async () => {
@@ -692,10 +727,84 @@ reopenButton.classList.toggle(
           await loadElections(electionId);
 
           say('Situação da eleição atualizada.');
+
         } catch (error) {
           errorMessage(error);
         }
       });
+    });
+  }
+
+  // EXCLUSÃO DE ELEIÇÃO
+
+  function setupDeleteElectionButton() {
+    const electionSelect = $('electionSelect');
+
+    if (!electionSelect || $('deleteElectionButton')) return;
+
+    const deleteButton = document.createElement('button');
+
+    deleteButton.id = 'deleteElectionButton';
+    deleteButton.type = 'button';
+    deleteButton.textContent = '🗑️ Excluir eleição';
+
+    deleteButton.style.cssText = `
+      margin: 10px 0;
+      padding: 11px 18px;
+      border: none;
+      border-radius: 7px;
+      background: #b42318;
+      color: white;
+      font-weight: bold;
+      cursor: pointer;
+    `;
+
+    electionSelect.insertAdjacentElement('afterend', deleteButton);
+
+    deleteButton.addEventListener('click', async () => {
+      const electionId = electionSelect.value;
+
+      if (!electionId) {
+        alert('Selecione uma eleição primeiro.');
+        return;
+      }
+
+      const electionName =
+        electionSelect.selectedOptions[0]?.textContent?.trim()
+        || 'Eleição selecionada';
+
+      const confirmed = confirm(
+        `ATENÇÃO!\n\n` +
+        `Você está prestes a excluir definitivamente:\n\n` +
+        `${electionName}\n\n` +
+        `Todos os cargos, candidatos, votos e participações ` +
+        `desta eleição serão apagados.\n\n` +
+        `Essa operação não poderá ser desfeita.\n\n` +
+        `Deseja realmente continuar?`
+      );
+
+      if (!confirmed) return;
+
+      try {
+        deleteButton.disabled = true;
+        deleteButton.textContent = 'Excluindo...';
+
+        await rpc('sesg_delete_election', {
+          p_slug: slug,
+          p_election: electionId
+        });
+
+        alert('Eleição excluída com sucesso!');
+
+        await loadElections();
+
+      } catch (error) {
+        errorMessage(error);
+
+      } finally {
+        deleteButton.disabled = false;
+        deleteButton.textContent = '🗑️ Excluir eleição';
+      }
     });
   }
 
@@ -781,6 +890,7 @@ reopenButton.classList.toggle(
       await loadTenant();
 
       say('Painel carregado com sucesso.');
+
     } catch (error) {
       show('panel', false);
 
@@ -790,10 +900,13 @@ reopenButton.classList.toggle(
       );
 
       console.error('[SES-G boot]', error);
+
     } finally {
       booting = false;
     }
   }
+
+  // LOGIN DISCORD
 
   $('login')?.addEventListener('click', async () => {
     try {
@@ -809,23 +922,29 @@ reopenButton.classList.toggle(
       });
 
       if (error) throw error;
+
     } catch (error) {
       errorMessage(error);
     }
   });
 
+  // LOGOUT
+
   $('logout')?.addEventListener('click', async () => {
     try {
       if (sb) await sb.auth.signOut();
       location.reload();
+
     } catch (error) {
       errorMessage(error);
     }
   });
 
   bindForms();
+  setupDeleteElectionButton();
 
-  // Trata o retorno do OAuth e sessões já existentes.
+  // OBSERVAR RETORNO DO DISCORD
+
   if (
     window.supabase &&
     cfg.SUPABASE_URL &&
@@ -849,6 +968,7 @@ reopenButton.classList.toggle(
 
       if (user) {
         boot();
+
       } else {
         show('panel', false);
         show('login', true);
@@ -859,81 +979,5 @@ reopenButton.classList.toggle(
   }
 
   boot();
-  // ==========================================
-// EXCLUSÃO DEFINITIVA DE ELEIÇÕES - SES-G
-// ==========================================
 
-(() => {
-    const electionSelect = $('electionSelect');
-
-    if (!electionSelect) return;
-
-    // Evita duplicar o botão.
-    if ($('deleteElectionButton')) return;
-
-    const deleteButton = document.createElement('button');
-
-    deleteButton.id = 'deleteElectionButton';
-    deleteButton.type = 'button';
-    deleteButton.textContent = '🗑️ Excluir eleição';
-
-    deleteButton.style.cssText = `
-        margin: 10px 0;
-        padding: 11px 18px;
-        border: none;
-        border-radius: 7px;
-        background: #b42318;
-        color: white;
-        font-weight: bold;
-        cursor: pointer;
-    `;
-
-    electionSelect.insertAdjacentElement('afterend', deleteButton);
-
-    deleteButton.addEventListener('click', async () => {
-        const electionId = electionSelect.value;
-
-        if (!electionId) {
-            alert('Selecione uma eleição primeiro.');
-            return;
-        }
-
-        const electionName =
-            electionSelect.selectedOptions[0]?.textContent?.trim()
-            || 'Eleição selecionada';
-
-        const confirmed = confirm(
-            `ATENÇÃO!\n\n` +
-            `Você está prestes a excluir definitivamente:\n\n` +
-            `${electionName}\n\n` +
-            `Todos os cargos, candidatos, votos e participações ` +
-            `desta eleição serão apagados.\n\n` +
-            `Essa operação não poderá ser desfeita.\n\n` +
-            `Deseja realmente continuar?`
-        );
-
-        if (!confirmed) return;
-
-        try {
-            deleteButton.disabled = true;
-            deleteButton.textContent = 'Excluindo...';
-
-            await rpc('sesg_delete_election', {
-                p_slug: slug,
-                p_election: electionId
-            });
-
-            alert('Eleição excluída com sucesso!');
-
-            await loadElections();
-
-        } catch (error) {
-            errorMessage(error);
-
-        } finally {
-            deleteButton.disabled = false;
-            deleteButton.textContent = '🗑️ Excluir eleição';
-        }
-     });
-})();
 })();
