@@ -222,13 +222,72 @@
     }
 
     if ($('electionDetail')) {
-      $('electionDetail').innerHTML = offices.map(o =>
-        `<div class="resultrow">
-          <b>${Number(o.display_order)}. ${esc(o.name)}</b> ·
-          ${Number(o.seats)} vaga(s)
-        </div>`
-      ).join('') || 'Adicione cargos à eleição.';
+  const mayDeleteOffice = developer || tenantAdmin;
+
+  $('electionDetail').innerHTML = offices.map(o =>
+    `<div class="resultrow">
+      <b>${Number(o.display_order)}. ${esc(o.name)}</b> ·
+      ${Number(o.seats)} vaga(s)
+
+      ${mayDeleteOffice ? `
+        <button
+          type="button"
+          data-delete-office="${esc(o.id)}"
+          data-office-name="${esc(o.name)}"
+          style="
+            margin-left:12px;
+            background:#b42318;
+            color:white;
+            border:0;
+            padding:6px 10px;
+            border-radius:5px;
+            cursor:pointer;
+          ">
+          🗑️ Excluir cargo
+        </button>
+      ` : ''}
+    </div>`
+  ).join('') || 'Adicione cargos à eleição.';
+}
+    document.querySelectorAll('[data-delete-office]').forEach(button => {
+  button.addEventListener('click', async () => {
+
+    const officeId = button.dataset.deleteOffice;
+    const officeName = button.dataset.officeName;
+    const electionId = $('electionSelect')?.value;
+
+    if (!confirm(
+      `Deseja realmente excluir o cargo "${officeName}"?\n\n` +
+      `Os candidatos cadastrados neste cargo também serão excluídos.\n\n` +
+      `Esta operação não poderá ser desfeita.`
+    )) {
+      return;
     }
+
+    try {
+      button.disabled = true;
+      button.textContent = 'Excluindo...';
+
+      await rpc('sesg_delete_office', {
+        p_election: electionId,
+        p_office: officeId
+      });
+
+      alert('Cargo excluído com sucesso!');
+
+      await loadElection();
+
+      say('Cargo removido da eleição.');
+
+    } catch (error) {
+      errorMessage(error);
+      button.disabled = false;
+      button.textContent = '🗑️ Excluir cargo';
+    }
+
+  });
+});
+}
 
     await loadCandidates();
 
