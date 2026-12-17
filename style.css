@@ -846,3 +846,47 @@ footer {
     width: 100%;
   }
 }
+/* Layout vertical da urna e consulta de candidatos */
+
+.ballot-layout-vertical {
+  display: flex !important;
+  flex-direction: column !important;
+  align-items: center;
+  gap: 28px;
+  width: 100%;
+}
+
+.ballot-layout-vertical .ballot-device {
+  width: 100%;
+  max-width: 690px;
+  min-width: 0;
+  margin: 0 auto;
+}
+
+.ballot-layout-vertical .candidate-directory {
+  width: 100%;
+  max-width: 1000px;
+  margin: 0 auto;
+}
+
+.ballot-layout-vertical .directory-list {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 14px;
+}
+
+.ballot-layout-vertical .directory-item {
+  min-width: 0;
+}
+
+@media (max-width: 750px) {
+  .ballot-layout-vertical .directory-list {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 480px) {
+  .ballot-layout-vertical .directory-list {
+    grid-template-columns: 1fr;
+  }
+}
