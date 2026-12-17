@@ -298,6 +298,54 @@
     const election = elections.find(e => e.id === id);
     const status = election?.status;
     const mayManage = developer || tenantAdmin;
+    // TRANSMISSÃO PÚBLICA DA APURAÇÃO
+
+let broadcastButton = $('broadcastButton');
+
+if (!broadcastButton && $('electionSelect')) {
+  broadcastButton = document.createElement('button');
+  broadcastButton.id = 'broadcastButton';
+  broadcastButton.type = 'button';
+  broadcastButton.textContent = '📺 APURAR VOTAÇÃO';
+
+  broadcastButton.style.cssText = `
+    margin:12px 8px;
+    padding:13px 20px;
+    background:#1570ef;
+    color:white;
+    border:0;
+    border-radius:8px;
+    font-weight:bold;
+    cursor:pointer;
+  `;
+
+  $('electionSelect').insertAdjacentElement('afterend',broadcastButton);
+}
+
+if (broadcastButton) {
+  broadcastButton.classList.toggle(
+    'hidden',
+    !(mayManage && ['voting_closed','published'].includes(status))
+  );
+
+  broadcastButton.onclick = async () => {
+    const electionId = $('electionSelect').value;
+
+    if (!electionId) return;
+
+    const url = new URL('apuracao.html',location.href);
+    url.searchParams.set('id',electionId);
+
+    window.open(url.toString(),'_blank');
+
+    try {
+      await navigator.clipboard.writeText(url.toString());
+      alert('Transmissão aberta! Link público copiado.');
+    } catch {
+      prompt('Copie o link público da apuração:',url.toString());
+    }
+  };
+}
 
     setCardVisible('officeForm', mayManage);
     setCardVisible('candidateForm', mayManage);
