@@ -1,1 +1,66 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>SES-G | Transmissão da Apuração</title>
+<link rel="stylesheet" href="style.css">
+<style>
+body{background:#101827;color:#fff}
+.broadcast{max-width:1150px;margin:35px auto;padding:20px}
+.broadcast-header{text-align:center;border-bottom:1px solid #344054;padding:25px}
+.broadcast-header .badge{background:#b42318;color:white;padding:8px 15px;border-radius:5px}
+.broadcast-header h1{font-size:clamp(25px,5vw,42px);margin:22px 0 8px}
+.office-title{text-align:center;margin:35px 0}
+.office-title h2{font-size:30px}
+.broadcast-candidate{display:grid;grid-template-columns:90px 100px 1fr 150px;align-items:center;gap:20px;background:#1d2939;padding:18px;margin:12px 0;border-radius:12px}
+.broadcast-candidate img{width:85px;height:85px;object-fit:cover;border-radius:9px}
+.candidate-number{font-size:25px;font-weight:bold;text-align:center}
+.candidate-name{font-size:20px;font-weight:bold}
+.candidate-party{color:#b9c4d3}
+.candidate-votes{text-align:right;font-size:24px;font-weight:bold}
+.bar-bg{height:12px;background:#344054;border-radius:20px;overflow:hidden;margin-top:10px}
+.bar-fill{height:100%;width:0;background:#12b76a;transition:width 1s linear}
+.broadcast-summary{display:flex;justify-content:center;gap:25px;flex-wrap:wrap;margin:25px 0;color:#d0d5dd}
+.broadcast-actions{text-align:center;margin:35px}
+.broadcast-actions button{padding:15px 28px;font-size:17px;margin:8px}
+.broadcast-final{text-align:center;padding:35px;background:#1d2939;border-radius:15px}
+.broadcast-final h2{font-size:35px}
+.broadcast-winner{padding:18px;border-bottom:1px solid #475467}
+.broadcast-error{text-align:center;padding:40px;color:#fda29b}
+@media(max-width:650px){
+.broadcast-candidate{grid-template-columns:65px 1fr;gap:10px}
+.broadcast-candidate img{width:65px;height:65px}
+.candidate-number{grid-column:1}
+.candidate-info{grid-column:2}
+.candidate-votes{grid-column:1/-1;text-align:left}
+}
+</style>
+</head>
+<body>
+<header>
+  <div class="brand">
+    <div class="seal">SG</div>
+    <div><b>SES-G</b><small>Transmissão da apuração</small></div>
+  </div>
+  <a href="index.html">Portal do eleitor</a>
+</header>
 
+<main class="broadcast">
+  <div class="broadcast-header">
+    <span class="badge">TRANSMISSÃO DA APURAÇÃO</span>
+    <h1>Apuração eleitoral</h1>
+    <p id="electionName">Carregando eleição...</p>
+    <p id="broadcastStatus">Aguardando dados oficiais da apuração.</p>
+  </div>
+
+  <section id="broadcastContent"></section>
+
+  <div class="broadcast-actions" id="broadcastActions"></div>
+</main>
+
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+<script src="config.js"></script>
+<script src="apuracao.js"></script>
+</body>
+</html>
