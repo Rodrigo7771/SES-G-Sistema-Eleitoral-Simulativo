@@ -375,7 +375,7 @@
         <p>Cargo: <strong>${esc(office.name)}</strong></p>
       </div>
 
-      <div class="ballot-layout">
+      <div class="ballot-layout ballot-layout-vertical">
 
         <div class="ballot-device">
 
