@@ -298,54 +298,55 @@
     const election = elections.find(e => e.id === id);
     const status = election?.status;
     const mayManage = developer || tenantAdmin;
+
     // TRANSMISSÃO PÚBLICA DA APURAÇÃO
 
-let broadcastButton = $('broadcastButton');
+    let broadcastButton = $('broadcastButton');
 
-if (!broadcastButton && $('electionSelect')) {
-  broadcastButton = document.createElement('button');
-  broadcastButton.id = 'broadcastButton';
-  broadcastButton.type = 'button';
-  broadcastButton.textContent = '📺 APURAR VOTAÇÃO';
+    if (!broadcastButton && $('electionSelect')) {
+      broadcastButton = document.createElement('button');
+      broadcastButton.id = 'broadcastButton';
+      broadcastButton.type = 'button';
+      broadcastButton.textContent = '📺 APURAR VOTAÇÃO';
 
-  broadcastButton.style.cssText = `
-    margin:12px 8px;
-    padding:13px 20px;
-    background:#1570ef;
-    color:white;
-    border:0;
-    border-radius:8px;
-    font-weight:bold;
-    cursor:pointer;
-  `;
+      broadcastButton.style.cssText = `
+        margin:12px 8px;
+        padding:13px 20px;
+        background:#1570ef;
+        color:white;
+        border:0;
+        border-radius:8px;
+        font-weight:bold;
+        cursor:pointer;
+      `;
 
-  $('electionSelect').insertAdjacentElement('afterend',broadcastButton);
-}
-
-if (broadcastButton) {
-  broadcastButton.classList.toggle(
-    'hidden',
-    !(mayManage && ['voting_closed','published'].includes(status))
-  );
-
-  broadcastButton.onclick = async () => {
-    const electionId = $('electionSelect').value;
-
-    if (!electionId) return;
-
-    const url = new URL('apuracao.html',location.href);
-    url.searchParams.set('id',electionId);
-
-    window.open(url.toString(),'_blank');
-
-    try {
-      await navigator.clipboard.writeText(url.toString());
-      alert('Transmissão aberta! Link público copiado.');
-    } catch {
-      prompt('Copie o link público da apuração:',url.toString());
+      $('electionSelect').insertAdjacentElement('afterend', broadcastButton);
     }
-  };
-}
+
+    if (broadcastButton) {
+      broadcastButton.classList.toggle(
+        'hidden',
+        !(mayManage && ['voting_closed', 'published'].includes(status))
+      );
+
+      broadcastButton.onclick = async () => {
+        const electionId = $('electionSelect').value;
+
+        if (!electionId) return;
+
+        const url = new URL('apuracao.html', location.href);
+        url.searchParams.set('id', electionId);
+
+        window.open(url.toString(), '_blank');
+
+        try {
+          await navigator.clipboard.writeText(url.toString());
+          alert('Transmissão aberta! Link público copiado.');
+        } catch {
+          prompt('Copie o link público da apuração:', url.toString());
+        }
+      };
+    }
 
     setCardVisible('officeForm', mayManage);
     setCardVisible('candidateForm', mayManage);
@@ -445,6 +446,8 @@ if (broadcastButton) {
     }
   }
 
+  // RESULTADOS
+
   function renderResults(rows) {
     if (!$('results')) return;
 
@@ -484,6 +487,8 @@ if (broadcastButton) {
       ).join('');
   }
 
+  // CANDIDATOS AGRUPADOS POR CARGO
+
   async function loadCandidates() {
     const ids = offices.map(o => o.id);
 
@@ -506,7 +511,6 @@ if (broadcastButton) {
 
     const rows = data || [];
 
-    // Organizar candidatos de acordo com seus respectivos cargos.
     const grouped = offices.map(office => ({
       office,
       candidates: rows.filter(candidate =>
@@ -650,7 +654,6 @@ if (broadcastButton) {
       `).join('')}
     `;
 
-    // Eventos de exclusão dos candidatos.
     document.querySelectorAll('[data-delete-candidate]').forEach(button => {
       button.addEventListener('click', async () => {
         if (!confirm('Deseja realmente excluir este candidato?')) return;
@@ -676,54 +679,14 @@ if (broadcastButton) {
     });
   }
 
-    const { data, error } = await sb
-      .from('candidates')
-      .select('id,office_id,number,name,party,photo_url,active')
-      .in('office_id', ids)
-      .eq('active', true)
-      .order('number');
-
-    if (error) throw error;
-
-    const rows = data || [];
-
-    $('candidateList').innerHTML = rows.map(c =>
-      `<div class="resultrow">
-        <b>${esc(c.number)} — ${esc(c.name)}</b> ·
-        ${esc(c.party || 'Sem partido')}
-        ${c.photo_url
-          ? `<br><img src="${esc(c.photo_url)}" alt=""
-              style="width:64px;height:64px;object-fit:cover;border-radius:8px">`
-          : ''}
-        ${developer || tenantAdmin
-          ? ` <button type="button"
-                data-delete-candidate="${esc(c.id)}">Excluir</button>`
-          : ''}
-      </div>`
-    ).join('') || 'Nenhum candidato cadastrado.';
-
-    document.querySelectorAll('[data-delete-candidate]').forEach(button => {
-      button.addEventListener('click', async () => {
-        if (!confirm('Deseja realmente excluir este candidato?')) return;
-
-        try {
-          await rpc('sesg_delete_candidate', {
-            p_candidate: button.dataset.deleteCandidate
-          });
-
-          await loadCandidates();
-
-        } catch (error) {
-          errorMessage(error);
-        }
-      });
-    });
-  }
+  // FORMULÁRIOS E EVENTOS
 
   function bindForms() {
     $('tenantSelect')?.addEventListener('change', () => {
       loadTenant().catch(errorMessage);
     });
+
+    // CADASTRAR COMUNIDADE
 
     $('tenantForm')?.addEventListener('submit', async event => {
       event.preventDefault();
@@ -1038,6 +1001,8 @@ if (broadcastButton) {
     });
   }
 
+  // INICIALIZAÇÃO
+
   async function boot() {
     if (booting) return;
 
@@ -1053,18 +1018,20 @@ if (broadcastButton) {
         return;
       }
 
-      sb = window.supabase.createClient(
-        cfg.SUPABASE_URL,
-        cfg.SUPABASE_ANON_KEY,
-        {
-          auth: {
-            flowType: 'pkce',
-            detectSessionInUrl: true,
-            persistSession: true,
-            autoRefreshToken: true
+      if (!sb) {
+        sb = window.supabase.createClient(
+          cfg.SUPABASE_URL,
+          cfg.SUPABASE_ANON_KEY,
+          {
+            auth: {
+              flowType: 'pkce',
+              detectSessionInUrl: true,
+              persistSession: true,
+              autoRefreshToken: true
+            }
           }
-        }
-      );
+        );
+      }
 
       const { data: sessionData, error: sessionError } =
         await sb.auth.getSession();
@@ -1180,7 +1147,7 @@ if (broadcastButton) {
     cfg.SUPABASE_URL &&
     cfg.SUPABASE_ANON_KEY
   ) {
-    const client = window.supabase.createClient(
+    const authClient = window.supabase.createClient(
       cfg.SUPABASE_URL,
       cfg.SUPABASE_ANON_KEY,
       {
@@ -1193,12 +1160,11 @@ if (broadcastButton) {
       }
     );
 
-    client.auth.onAuthStateChange((_event, session) => {
+    authClient.auth.onAuthStateChange((_event, session) => {
       user = session?.user || null;
 
       if (user) {
         boot();
-
       } else {
         show('panel', false);
         show('login', true);
