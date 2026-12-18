@@ -1,4 +1,3 @@
-
 (() => {
   'use strict';
 
@@ -26,6 +25,118 @@
   const say = message => {
     if ($('status')) $('status').textContent = message;
   };
+
+  // =========================================================
+  // FOTO DE PERFIL DO DISCORD
+  // =========================================================
+
+  function getDiscordAvatar() {
+    if (!user) return '';
+
+    const metadata = user.user_metadata || {};
+
+    const identity = (user.identities || []).find(
+      item => item.provider === 'discord'
+    );
+
+    const identityData = identity?.identity_data || {};
+
+    // Primeiro tenta utilizar os endereços fornecidos pelo Discord.
+    const directAvatar =
+      metadata.avatar_url ||
+      metadata.picture ||
+      identityData.avatar_url ||
+      identityData.picture ||
+      '';
+
+    if (directAvatar) {
+      return directAvatar;
+    }
+
+    // Caso não exista URL, monta o endereço pelo ID e hash do avatar.
+    const discordId =
+      metadata.provider_id ||
+      metadata.sub ||
+      identityData.provider_id ||
+      identityData.sub ||
+      user.user_metadata?.id;
+
+    const avatarHash =
+      metadata.avatar ||
+      identityData.avatar;
+
+    if (discordId && avatarHash) {
+      const extension = String(avatarHash).startsWith('a_')
+        ? 'gif'
+        : 'png';
+
+      return `https://cdn.discordapp.com/avatars/${discordId}/${avatarHash}.${extension}?size=128`;
+    }
+
+    return '';
+  }
+
+  function updateDiscordAvatar() {
+    const voterName = $('votername');
+
+    if (!voterName) return;
+
+    let wrapper = $('discordAvatarWrapper');
+
+    if (!wrapper) {
+      wrapper = document.createElement('div');
+      wrapper.id = 'discordAvatarWrapper';
+
+      wrapper.style.display = 'inline-flex';
+      wrapper.style.alignItems = 'center';
+      wrapper.style.justifyContent = 'center';
+      wrapper.style.marginRight = '12px';
+      wrapper.style.verticalAlign = 'middle';
+      wrapper.style.flexShrink = '0';
+
+      const avatar = document.createElement('img');
+
+      avatar.id = 'discordAvatar';
+      avatar.alt = 'Foto de perfil do Discord';
+
+      avatar.style.width = '54px';
+      avatar.style.height = '54px';
+      avatar.style.borderRadius = '50%';
+      avatar.style.objectFit = 'cover';
+      avatar.style.border = '2px solid #d4af37';
+      avatar.style.display = 'none';
+
+      wrapper.appendChild(avatar);
+
+      voterName.parentNode.insertBefore(wrapper, voterName);
+    }
+
+    const avatar = $('discordAvatar');
+
+    if (!avatar) return;
+
+    const avatarUrl = getDiscordAvatar();
+
+    if (avatarUrl) {
+      avatar.onerror = () => {
+        avatar.style.display = 'none';
+      };
+
+      avatar.onload = () => {
+        avatar.style.display = 'block';
+      };
+
+      avatar.src = avatarUrl;
+
+    } else {
+      avatar.removeAttribute('src');
+      avatar.style.display = 'none';
+    }
+  }
+
+  // =========================================================
+  // ÁUDIO DA URNA
+  // =========================================================
 
   function sound(kind = 'key') {
     if (!$('soundtoggle')?.checked) return;
@@ -71,12 +182,15 @@
       if (kind === 'key') {
         tone(1150, 0, 0.065, 0.12);
         tone(850, 0.015, 0.045, 0.035);
+
       } else if (kind === 'correct') {
         tone(480, 0, 0.12, 0.13);
         tone(340, 0.08, 0.13, 0.11);
+
       } else if (kind === 'blank') {
         tone(700, 0, 0.11, 0.13);
         tone(950, 0.12, 0.12, 0.13);
+
       } else if (kind === 'confirm') {
         tone(660, 0, 0.13, 0.14);
         tone(880, 0.13, 0.15, 0.15);
@@ -87,6 +201,10 @@
       console.warn('Erro no áudio da urna:', error);
     }
   }
+
+  // =========================================================
+  // SUPABASE
+  // =========================================================
 
   async function rpc(name, args = {}) {
     const { data, error } = await sb.rpc(name, args);
@@ -170,6 +288,10 @@
     if (error) say('Erro ao sair: ' + error.message);
   };
 
+  // =========================================================
+  // PORTAL DO ELEITOR
+  // =========================================================
+
   async function loadPortal() {
     try {
       say('Carregando seu título eleitoral...');
@@ -193,6 +315,9 @@
       $('votername').textContent = card.display_name || 'Eleitor';
       $('titlenumber').textContent = card.title_number || 'Não disponível';
       $('displayname').value = card.display_name || '';
+
+      // Atualiza a foto de perfil do Discord no título.
+      updateDiscordAvatar();
 
       await loadElections();
       await loadBulletin();
@@ -232,6 +357,10 @@
     }
   };
 
+  // =========================================================
+  // ELEIÇÕES
+  // =========================================================
+
   async function loadElections() {
     const { data: tenant, error: tenantError } = await sb
       .from('tenants')
@@ -258,6 +387,7 @@
 
     if (active) {
       await startBallot(active);
+
     } else {
       currentElection = null;
 
@@ -282,6 +412,10 @@
       published: 'RESULTADO PUBLICADO'
     }[status] || status;
   }
+
+  // =========================================================
+  // URNA ELETRÔNICA
+  // =========================================================
 
   async function startBallot(election) {
     currentElection = election;
@@ -591,6 +725,10 @@
     update();
   }
 
+  // =========================================================
+  // BOLETIM DE RESULTADOS
+  // =========================================================
+
   async function loadBulletin() {
     try {
       const result = await rpc('get_public_last_bulletin', {
@@ -666,6 +804,10 @@
         'Não foi possível carregar o boletim: ' + error.message;
     }
   }
+
+  // =========================================================
+  // URNA DE TREINAMENTO
+  // =========================================================
 
   const training = {
     '01': 'Ana Exemplo — candidata fictícia',
