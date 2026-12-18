@@ -22,6 +22,8 @@ body {
   font:15px/1.5 Inter,Arial,sans-serif;
 }
 
+/* CABEÇALHO */
+
 .topbar {
   min-height:78px;
   background:white;
@@ -69,6 +71,8 @@ body {
   color:var(--gold);
 }
 
+/* CONTEÚDO */
+
 main {
   max-width:1120px;
   margin:35px auto;
@@ -101,6 +105,8 @@ main {
   color:#dce8f2;
 }
 
+/* BOTÕES */
+
 button {
   cursor:pointer;
   border:0;
@@ -113,6 +119,10 @@ button {
 button:hover {
   filter:brightness(1.08);
   transform:translateY(-1px);
+}
+
+button:active {
+  transform:translateY(1px);
 }
 
 .primary {
@@ -132,6 +142,8 @@ button:hover {
 .hidden {
   display:none!important;
 }
+
+/* CARTÕES */
 
 .grid {
   display:grid;
@@ -184,6 +196,8 @@ button:hover {
   font-size:22px;
 }
 
+/* TÍTULO ELEITORAL */
+
 .titlecard {
   background:linear-gradient(135deg,#102b49,#1d496e);
   color:white;
@@ -200,7 +214,8 @@ button:hover {
   gap:12px;
 }
 
-.title-top strong,.title-top small {
+.title-top strong,
+.title-top small {
   display:block;
 }
 
@@ -209,7 +224,8 @@ button:hover {
   font-size:20px;
 }
 
-.title-top small,.titlecard small {
+.title-top small,
+.titlecard small {
   color:#d3dfeb;
   font-size:10px;
   letter-spacing:1.5px;
@@ -230,6 +246,12 @@ button:hover {
   height:1px;
   background:#ffffff35;
   margin:20px 0;
+}
+
+.voter-identity {
+  display:flex;
+  align-items:center;
+  gap:12px;
 }
 
 .titlecard h3 {
@@ -258,6 +280,8 @@ button:hover {
   letter-spacing:1px;
 }
 
+/* FORMULÁRIOS */
+
 label {
   display:block;
   color:var(--muted);
@@ -278,10 +302,13 @@ input,select {
   color:var(--ink);
 }
 
-input:focus,select:focus {
+input:focus,
+select:focus {
   outline:2px solid #b8954b55;
   border-color:var(--gold);
 }
+
+/* ELEIÇÕES */
 
 .election-item {
   padding:17px;
@@ -312,7 +339,8 @@ input:focus,select:focus {
   letter-spacing:.7px;
 }
 
-.loading,.empty-state {
+.loading,
+.empty-state {
   padding:25px;
   text-align:center;
   color:var(--muted);
@@ -320,7 +348,8 @@ input:focus,select:focus {
   border-radius:9px;
 }
 
-.paused-box,.success-box {
+.paused-box,
+.success-box {
   padding:30px 15px;
   text-align:center;
   background:#f7f9fb;
@@ -344,7 +373,10 @@ input:focus,select:focus {
   color:var(--green);
 }
 
+/* URNA ELETRÔNICA */
+
 .ballot-device {
+  width:100%;
   max-width:690px;
   margin:22px auto;
   padding:18px;
@@ -370,6 +402,8 @@ input:focus,select:focus {
   letter-spacing:3px;
 }
 
+/* TELA DA URNA */
+
 .ballot-screen {
   background:#f7f7f1;
   border:9px solid #343c45;
@@ -385,7 +419,8 @@ input:focus,select:focus {
   padding-bottom:12px;
 }
 
-.screen-header span,.screen-header strong {
+.screen-header span,
+.screen-header strong {
   display:block;
 }
 
@@ -430,7 +465,9 @@ input:focus,select:focus {
   font-size:14px;
 }
 
-.ballot-candidate strong,.ballot-candidate span,.ballot-candidate small {
+.ballot-candidate strong,
+.ballot-candidate span,
+.ballot-candidate small {
   display:block;
   margin:3px 0;
 }
@@ -470,6 +507,8 @@ input:focus,select:focus {
   color:#555;
 }
 
+/* TECLADO E CONTROLES */
+
 .ballot-lower {
   display:grid;
   grid-template-columns:1fr 175px;
@@ -477,7 +516,8 @@ input:focus,select:focus {
   padding:20px 8px 10px;
 }
 
-.keypad-label,.control-label {
+.keypad-label,
+.control-label {
   color:#29323c;
   font-size:10px;
   font-weight:900;
@@ -499,6 +539,7 @@ input:focus,select:focus {
   font-size:17px;
   box-shadow:0 3px 0 #111820;
   margin:0;
+  padding:10px;
 }
 
 .ballot-keys button[data-key="BRANCO"] {
@@ -543,63 +584,241 @@ input:focus,select:focus {
   letter-spacing:2px;
 }
 
+/* CONSULTA DE CANDIDATOS */
+
+.ballot-layout {
+  display:grid;
+  grid-template-columns:minmax(0,1.25fr) minmax(260px,.75fr);
+  gap:22px;
+  align-items:start;
+}
+
+.ballot-layout .ballot-device {
+  width:100%;
+  min-width:0;
+}
+
+.candidate-directory {
+  background:var(--white);
+  border:1px solid rgba(128,128,128,.2);
+  border-radius:14px;
+  padding:18px;
+  min-width:0;
+}
+
+.directory-heading {
+  border-bottom:1px solid rgba(128,128,128,.2);
+  padding-bottom:12px;
+  margin-bottom:14px;
+}
+
+.directory-heading > span {
+  font-size:10px;
+  letter-spacing:1.5px;
+  opacity:.7;
+}
+
+.directory-heading h3 {
+  margin:5px 0;
+}
+
+.directory-heading p {
+  margin:0;
+  opacity:.7;
+  font-size:13px;
+}
+
+.directory-list {
+  display:flex;
+  flex-direction:column;
+  gap:10px;
+}
+
+.directory-item {
+  display:flex;
+  align-items:center;
+  gap:12px;
+  padding:10px;
+  border:1px solid rgba(128,128,128,.18);
+  border-radius:10px;
+  min-width:0;
+}
+
+.directory-item img,
+.directory-photo {
+  width:54px;
+  height:54px;
+  flex-shrink:0;
+  object-fit:cover;
+  border-radius:8px;
+  background:rgba(128,128,128,.12);
+}
+
+.directory-photo {
+  display:flex;
+  align-items:center;
+  justify-content:center;
+  font-size:10px;
+  opacity:.7;
+}
+
+.directory-info {
+  display:flex;
+  flex-direction:column;
+  gap:5px;
+  min-width:0;
+}
+
+.directory-info strong {
+  font-size:13px;
+  overflow-wrap:anywhere;
+}
+
+.directory-info small {
+  font-size:12px;
+  opacity:.7;
+}
+
+.directory-note {
+  display:block;
+  margin-top:14px;
+  opacity:.7;
+  line-height:1.5;
+}
+
+.directory-empty {
+  opacity:.7;
+  font-size:13px;
+}
+
+/* TREINAMENTO */
+
 .training-warning {
+  display:flex;
+  align-items:center;
+  gap:10px;
   background:#fff8e6;
   border:1px solid #ead8a7;
-  padding:12px;
+  padding:13px 15px;
   border-radius:7px;
   color:#735b21;
   font-size:11px;
   font-weight:900;
-  margin-bottom:18px;
+  margin-bottom:22px;
 }
 
-.trainingbox {
+.warning-icon {
+  font-size:19px;
+  flex-shrink:0;
+}
+
+.training-layout {
   display:grid;
-  grid-template-columns:1fr 190px;
+  grid-template-columns:minmax(0,1.3fr) minmax(260px,.7fr);
   gap:25px;
+  align-items:start;
 }
 
-.keypad {
-  display:grid;
-  grid-template-columns:repeat(3,1fr);
-  gap:7px;
-  align-content:start;
-}
-
-.keypad button {
-  background:#e9eef3;
-  color:var(--navy);
+.training-device {
   margin:0;
+  max-width:690px;
 }
 
-.keypad .white-key {
+.training-info {
+  background:#f7f9fb;
+  border:1px solid var(--line);
+  border-radius:12px;
+  padding:20px;
+  min-width:0;
+}
+
+.training-info-heading {
+  padding-bottom:14px;
+  border-bottom:1px solid var(--line);
+  margin-bottom:15px;
+}
+
+.training-info-heading > span {
   font-size:10px;
+  font-weight:900;
+  letter-spacing:1.5px;
+  color:var(--gold);
 }
 
-.keypad .delete-key {
-  background:#dce2e8;
+.training-info-heading h3 {
+  color:var(--navy);
+  margin:5px 0;
+  font-size:20px;
+}
+
+.training-info-heading p {
+  color:var(--muted);
+  margin:0;
+  font-size:13px;
 }
 
 .feedback {
-  min-height:55px;
-  padding:12px;
-  background:#f2f5f8;
+  min-height:65px;
+  padding:13px;
+  background:#eaf0f6;
+  border-left:3px solid var(--gold);
   border-radius:7px;
   color:var(--navy);
   font-size:13px;
-  margin:10px 0;
+  margin:12px 0;
+  overflow-wrap:anywhere;
+}
+
+.training-instructions {
+  border-top:1px solid var(--line);
+  padding-top:14px;
+  margin-top:18px;
+}
+
+.training-instructions h4 {
+  color:var(--navy);
+  margin:0 0 13px;
+}
+
+.instruction-item {
+  display:flex;
+  align-items:center;
+  gap:11px;
+  margin:12px 0;
+}
+
+.instruction-item span {
+  display:grid;
+  place-items:center;
+  width:29px;
+  height:29px;
+  border-radius:50%;
+  background:#e8edf3;
+  color:var(--navy);
+  font-size:10px;
+  font-weight:900;
+  flex-shrink:0;
+}
+
+.instruction-item p {
+  color:#526174;
+  font-size:12px;
+  margin:0;
 }
 
 .sound {
   display:flex;
   align-items:center;
   gap:8px;
+  margin-top:20px;
 }
 
 .sound input {
   width:auto;
+  margin:0;
 }
+
+/* BOLETIM */
 
 .bulletin-header {
   padding-bottom:15px;
@@ -646,6 +865,8 @@ input:focus,select:focus {
   border-radius:10px;
 }
 
+/* RODAPÉ */
+
 footer {
   text-align:center;
   color:var(--muted);
@@ -654,7 +875,38 @@ footer {
   line-height:1.8;
 }
 
+/* RESPONSIVIDADE */
+
+@media(max-width:950px) {
+
+  .training-layout {
+    grid-template-columns:1fr;
+  }
+
+  .training-device {
+    max-width:690px;
+    margin:0 auto;
+  }
+
+  .training-info {
+    width:100%;
+  }
+
+  .ballot-layout {
+    grid-template-columns:1fr;
+  }
+
+  .ballot-layout .ballot-device {
+    max-width:690px;
+  }
+
+  .candidate-directory {
+    width:100%;
+  }
+}
+
 @media(max-width:750px) {
+
   .topbar {
     padding:12px 15px;
   }
@@ -672,7 +924,7 @@ footer {
     padding:28px 22px;
   }
 
-  .grid,.trainingbox {
+  .grid {
     grid-template-columns:1fr;
   }
 
@@ -714,7 +966,8 @@ footer {
   }
 }
 
-@media(max-width:380px) {
+@media(max-width:480px) {
+
   .ballot-content {
     grid-template-columns:1fr;
   }
@@ -726,167 +979,21 @@ footer {
   .brand small {
     font-size:9px;
   }
-}
-/* Lista de candidatos ao lado da urna */
-.ballot-layout {
-  display: grid;
-  grid-template-columns: minmax(0, 1.25fr) minmax(260px, 0.75fr);
-  gap: 22px;
-  align-items: start;
-}
 
-.ballot-layout .ballot-device {
-  width: 100%;
-  min-width: 0;
-}
-
-.candidate-directory {
-  background: var(--white);
-  border: 1px solid rgba(128,128,128,.2);
-  border-radius: 14px;
-  padding: 18px;
-  min-width: 0;
-}
-
-.directory-heading {
-  border-bottom: 1px solid rgba(128,128,128,.2);
-  padding-bottom: 12px;
-  margin-bottom: 14px;
-}
-
-.directory-heading > span {
-  font-size: 10px;
-  letter-spacing: 1.5px;
-  opacity: .7;
-}
-
-.directory-heading h3 {
-  margin: 5px 0;
-}
-
-.directory-heading p {
-  margin: 0;
-  opacity: .7;
-  font-size: 13px;
-}
-
-.directory-list {
-  display: flex;
-  flex-direction: column;
-  gap: 10px;
-}
-
-.directory-item {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  padding: 10px;
-  border: 1px solid rgba(128,128,128,.18);
-  border-radius: 10px;
-  min-width: 0;
-}
-
-.directory-item img,
-.directory-photo {
-  width: 54px;
-  height: 54px;
-  flex-shrink: 0;
-  object-fit: cover;
-  border-radius: 8px;
-  background: rgba(128,128,128,.12);
-}
-
-.directory-photo {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  font-size: 10px;
-  opacity: .7;
-}
-
-.directory-info {
-  display: flex;
-  flex-direction: column;
-  gap: 5px;
-  min-width: 0;
-}
-
-.directory-info strong {
-  font-size: 13px;
-  overflow-wrap: anywhere;
-}
-
-.directory-info small {
-  font-size: 12px;
-  opacity: .7;
-}
-
-.directory-note {
-  display: block;
-  margin-top: 14px;
-  opacity: .7;
-  line-height: 1.5;
-}
-
-.directory-empty {
-  opacity: .7;
-  font-size: 13px;
-}
-
-@media (max-width: 950px) {
-  .ballot-layout {
-    grid-template-columns: 1fr;
+  .ballot-device {
+    padding:10px;
   }
 
-  .ballot-layout .ballot-device {
-    max-width: 690px;
+  .ballot-brand {
+    font-size:9px;
   }
 
-  .candidate-directory {
-    width: 100%;
+  .training-info {
+    padding:15px;
   }
-}
-/* Layout vertical da urna e consulta de candidatos */
 
-.ballot-layout-vertical {
-  display: flex !important;
-  flex-direction: column !important;
-  align-items: center;
-  gap: 28px;
-  width: 100%;
-}
-
-.ballot-layout-vertical .ballot-device {
-  width: 100%;
-  max-width: 690px;
-  min-width: 0;
-  margin: 0 auto;
-}
-
-.ballot-layout-vertical .candidate-directory {
-  width: 100%;
-  max-width: 1000px;
-  margin: 0 auto;
-}
-
-.ballot-layout-vertical .directory-list {
-  display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 14px;
-}
-
-.ballot-layout-vertical .directory-item {
-  min-width: 0;
-}
-
-@media (max-width: 750px) {
-  .ballot-layout-vertical .directory-list {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
-}
-
-@media (max-width: 480px) {
-  .ballot-layout-vertical .directory-list {
-    grid-template-columns: 1fr;
+  .training-warning {
+    font-size:10px;
+    align-items:flex-start;
   }
 }
