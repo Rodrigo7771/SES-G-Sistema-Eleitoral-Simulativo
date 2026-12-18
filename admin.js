@@ -490,9 +490,191 @@ if (broadcastButton) {
     if (!$('candidateList')) return;
 
     if (!ids.length) {
-      $('candidateList').innerHTML = 'Nenhum cargo cadastrado.';
+      $('candidateList').innerHTML =
+        '<p>Nenhum cargo cadastrado nesta eleição.</p>';
       return;
     }
+
+    const { data, error } = await sb
+      .from('candidates')
+      .select('id,office_id,number,name,party,photo_url,active')
+      .in('office_id', ids)
+      .eq('active', true)
+      .order('number');
+
+    if (error) throw error;
+
+    const rows = data || [];
+
+    // Organizar candidatos de acordo com seus respectivos cargos.
+    const grouped = offices.map(office => ({
+      office,
+      candidates: rows.filter(candidate =>
+        candidate.office_id === office.id
+      )
+    }));
+
+    const totalCandidates = rows.length;
+
+    $('candidateList').innerHTML = `
+      <div style="
+        display:flex;
+        justify-content:space-between;
+        align-items:center;
+        flex-wrap:wrap;
+        gap:10px;
+        margin:15px 0;
+      ">
+        <h3 style="margin:0;">Candidatos da eleição</h3>
+        <span class="badge">
+          ${totalCandidates} candidato(s) cadastrado(s)
+        </span>
+      </div>
+
+      ${grouped.map(({ office, candidates }) => `
+        <section style="
+          margin:18px 0;
+          padding:18px;
+          border:1px solid #d0d5dd;
+          border-radius:12px;
+          background:rgba(128,128,128,0.04);
+        ">
+
+          <div style="
+            display:flex;
+            justify-content:space-between;
+            align-items:center;
+            flex-wrap:wrap;
+            gap:10px;
+            margin-bottom:14px;
+            padding-bottom:12px;
+            border-bottom:1px solid #d0d5dd;
+          ">
+            <div>
+              <span style="
+                font-size:11px;
+                font-weight:bold;
+                letter-spacing:1px;
+                opacity:.7;
+              ">CARGO EM DISPUTA</span>
+
+              <h3 style="margin:4px 0;">
+                ${esc(office.name)}
+              </h3>
+            </div>
+
+            <span class="badge">
+              ${candidates.length} candidato(s)
+            </span>
+          </div>
+
+          ${
+            candidates.length
+              ? candidates.map(c => `
+                <div style="
+                  display:flex;
+                  align-items:center;
+                  gap:14px;
+                  flex-wrap:wrap;
+                  padding:12px;
+                  margin:10px 0;
+                  background:rgba(128,128,128,0.08);
+                  border-radius:9px;
+                ">
+
+                  ${
+                    c.photo_url
+                      ? `<img
+                          src="${esc(c.photo_url)}"
+                          alt="Foto de ${esc(c.name)}"
+                          style="
+                            width:65px;
+                            height:65px;
+                            object-fit:cover;
+                            border-radius:9px;
+                          "
+                          onerror="this.style.display='none'"
+                        >`
+                      : `<div style="
+                          width:65px;
+                          height:65px;
+                          display:flex;
+                          align-items:center;
+                          justify-content:center;
+                          border-radius:9px;
+                          background:rgba(128,128,128,0.15);
+                          font-size:11px;
+                          font-weight:bold;
+                        ">SEM FOTO</div>`
+                  }
+
+                  <div style="flex:1;min-width:160px;">
+                    <strong style="font-size:17px;">
+                      ${esc(c.number)} — ${esc(c.name)}
+                    </strong>
+
+                    <div style="margin-top:5px;">
+                      ${esc(c.party || 'Partido não informado')}
+                    </div>
+
+                    <small style="opacity:.7;">
+                      Concorrendo a: ${esc(office.name)}
+                    </small>
+                  </div>
+
+                  ${
+                    developer || tenantAdmin
+                      ? `<button
+                          type="button"
+                          data-delete-candidate="${esc(c.id)}"
+                          style="
+                            background:#b42318;
+                            color:white;
+                            border:0;
+                            padding:9px 13px;
+                            border-radius:7px;
+                            cursor:pointer;
+                          "
+                        >Excluir</button>`
+                      : ''
+                  }
+
+                </div>
+              `).join('')
+              : `<p style="opacity:.7;">
+                  Nenhum candidato cadastrado para este cargo.
+                </p>`
+          }
+
+        </section>
+      `).join('')}
+    `;
+
+    // Eventos de exclusão dos candidatos.
+    document.querySelectorAll('[data-delete-candidate]').forEach(button => {
+      button.addEventListener('click', async () => {
+        if (!confirm('Deseja realmente excluir este candidato?')) return;
+
+        try {
+          button.disabled = true;
+          button.textContent = 'Excluindo...';
+
+          await rpc('sesg_delete_candidate', {
+            p_candidate: button.dataset.deleteCandidate
+          });
+
+          await loadCandidates();
+
+          say('Candidato excluído com sucesso.');
+
+        } catch (error) {
+          errorMessage(error);
+          button.disabled = false;
+          button.textContent = 'Excluir';
+        }
+      });
+    });
+  }
 
     const { data, error } = await sb
       .from('candidates')
