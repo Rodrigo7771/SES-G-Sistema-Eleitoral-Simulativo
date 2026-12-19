@@ -997,3 +997,166 @@ footer {
     align-items:flex-start;
   }
 }
+
+/* =====================================================
+   CORREÇÃO URGENTE — LAYOUT DA URNA ELEITORAL
+   ===================================================== */
+
+/* Área geral da eleição */
+#electionarea {
+  width: 100%;
+  max-width: 1200px;
+  margin: 0 auto;
+  box-sizing: border-box;
+}
+
+/* Urna e lista organizadas verticalmente */
+#electionarea .ballot-layout,
+#electionarea .ballot-layout-vertical {
+  display: flex !important;
+  flex-direction: column !important;
+  align-items: center !important;
+  justify-content: flex-start !important;
+  gap: 25px !important;
+  width: 100% !important;
+  max-width: 1100px !important;
+  margin: 25px auto !important;
+  box-sizing: border-box !important;
+}
+
+/* Urna maior e centralizada */
+#electionarea .ballot-device {
+  position: relative !important;
+  float: none !important;
+  width: 100% !important;
+  max-width: 900px !important;
+  min-width: 0 !important;
+  margin: 0 auto !important;
+  box-sizing: border-box !important;
+}
+
+/* Tela da urna */
+#electionarea .ballot-screen {
+  width: 100% !important;
+  min-height: 220px;
+  box-sizing: border-box !important;
+}
+
+/* Conteúdo interno */
+#electionarea .ballot-content {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 25px;
+  width: 100%;
+  box-sizing: border-box;
+}
+
+/* Área dos números */
+#electionarea .number-area {
+  flex: 1;
+  min-width: 0;
+}
+
+/* Teclado e controles */
+#electionarea .ballot-lower {
+  display: flex;
+  align-items: stretch;
+  justify-content: space-between;
+  gap: 25px;
+  width: 100%;
+  box-sizing: border-box;
+}
+
+/* Lista de candidatos abaixo da urna */
+#electionarea .candidate-directory {
+  position: static !important;
+  float: none !important;
+  inset: auto !important;
+  transform: none !important;
+  width: 100% !important;
+  max-width: 900px !important;
+  min-width: 0 !important;
+  margin: 0 auto !important;
+  box-sizing: border-box !important;
+}
+
+/* Cabeçalho da lista */
+#electionarea .directory-heading {
+  width: 100%;
+  box-sizing: border-box;
+}
+
+/* Candidatos organizados em cartões */
+#electionarea .directory-list {
+  display: grid !important;
+  grid-template-columns: repeat(3, minmax(0, 1fr)) !important;
+  gap: 12px !important;
+  width: 100% !important;
+  box-sizing: border-box !important;
+}
+
+/* Cartão individual do candidato */
+#electionarea .directory-item {
+  display: flex !important;
+  align-items: center !important;
+  gap: 12px !important;
+  min-width: 0 !important;
+  width: 100% !important;
+  box-sizing: border-box !important;
+}
+
+/* Fotos dos candidatos */
+#electionarea .directory-item img,
+#electionarea .directory-photo {
+  width: 65px !important;
+  height: 65px !important;
+  min-width: 65px !important;
+  object-fit: cover !important;
+  flex-shrink: 0 !important;
+}
+
+/* Informações */
+#electionarea .directory-info {
+  min-width: 0 !important;
+  overflow-wrap: anywhere;
+}
+
+/* Progresso da votação */
+#electionarea .ballot-progress {
+  width: 100%;
+  box-sizing: border-box;
+}
+
+/* =====================================================
+   RESPONSIVIDADE
+   ===================================================== */
+
+@media (max-width: 850px) {
+  #electionarea .directory-list {
+    grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
+  }
+
+  #electionarea .ballot-lower {
+    gap: 15px;
+  }
+}
+
+@media (max-width: 600px) {
+  #electionarea .ballot-device {
+    padding: 12px !important;
+  }
+
+  #electionarea .ballot-content {
+    flex-direction: column;
+    align-items: center;
+  }
+
+  #electionarea .ballot-lower {
+    flex-direction: column;
+  }
+
+  #electionarea .directory-list {
+    grid-template-columns: 1fr !important;
+  }
+}
