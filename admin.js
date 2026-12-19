@@ -22,6 +22,13 @@
   let offices = [];
   let booting = false;
 
+  // ESTADO DA VOTAÇÃO ASSISTIDA
+
+  let assistedStatus = null;
+  let assistedCandidates = [];
+  let assistedReceipt = null;
+  let assistedBusy = false;
+
   const say = message => {
     if ($('status')) $('status').textContent = message;
   };
@@ -71,6 +78,8 @@
     if ($('candidateList')) $('candidateList').innerHTML = '';
     if ($('electionDetail')) $('electionDetail').textContent = message;
     if ($('results')) $('results').textContent = '';
+
+    clearAssistedVoting();
   }
 
   async function checkAccess() {
@@ -201,6 +210,8 @@
   async function loadElection() {
     const id = $('electionSelect')?.value;
 
+    clearAssistedVoting();
+
     if (!id) {
       clearTenantView('Selecione uma eleição.');
       return;
@@ -253,8 +264,6 @@
         </div>`
       ).join('') || 'Adicione cargos à eleição.';
     }
-
-    // EVENTOS DOS BOTÕES DE EXCLUSÃO DE CARGO
 
     document.querySelectorAll('[data-delete-office]').forEach(button => {
       button.addEventListener('click', async () => {
@@ -443,6 +452,12 @@
     } else if ($('results')) {
       $('results').textContent =
         'A apuração será liberada conforme as regras de fechamento e publicação.';
+    }
+
+    // ATUALIZA O MÓDULO DE VOTAÇÃO ASSISTIDA
+
+    if (developer) {
+      updateAssistedElection();
     }
   }
 
@@ -679,7 +694,814 @@
     });
   }
 
+  // =====================================================
+  // VOTAÇÃO ASSISTIDA — EXCLUSIVA DO DESENVOLVEDOR
+  // =====================================================
+
+  function setupAssistedVoting() {
+    if (!developer || !$('developerArea')) return;
+
+    if ($('assistedVotingCard')) return;
+
+    const card = document.createElement('section');
+    card.id = 'assistedVotingCard';
+
+    card.style.cssText = `
+      margin:22px 0;
+      padding:22px;
+      border:2px solid #b58b35;
+      border-radius:14px;
+      background:linear-gradient(145deg,#101b2b,#18283b);
+      color:#fff;
+      box-shadow:0 8px 25px rgba(0,0,0,.18);
+    `;
+
+    card.innerHTML = `
+      <style>
+        #assistedVotingCard input,
+        #assistedVotingCard select {
+          box-sizing:border-box;
+          width:100%;
+          padding:12px;
+          border:1px solid #667085;
+          border-radius:7px;
+          background:#fff;
+          color:#101828;
+          margin-top:7px;
+          font-size:15px;
+        }
+
+        #assistedVotingCard label {
+          display:block;
+          margin-top:15px;
+          font-weight:600;
+        }
+
+        #assistedVotingCard button {
+          border:0;
+          border-radius:7px;
+          padding:12px 17px;
+          font-weight:bold;
+          cursor:pointer;
+        }
+
+        #assistedVotingCard button:disabled {
+          opacity:.55;
+          cursor:not-allowed;
+        }
+
+        #assistedSearchButton,
+        #assistedConfirmButton {
+          background:#b58b35;
+          color:#101b2b;
+          margin-top:15px;
+        }
+
+        #assistedPrintButton {
+          background:#fff;
+          color:#101b2b;
+          margin-top:12px;
+        }
+
+        #assistedStatus {
+          margin-top:15px;
+          padding:12px;
+          border-radius:8px;
+          background:rgba(255,255,255,.08);
+          line-height:1.6;
+        }
+
+        #assistedOfficeStatus {
+          margin-top:15px;
+        }
+
+        #assistedReceipt {
+          display:none;
+          margin-top:20px;
+          padding:18px;
+          border-radius:9px;
+          background:#fff;
+          color:#101828;
+        }
+
+        #assistedReceipt h3 {
+          margin-top:0;
+        }
+
+        .assisted-office-row {
+          padding:10px;
+          margin:7px 0;
+          border-radius:7px;
+          background:rgba(255,255,255,.08);
+        }
+
+        .assisted-voted {
+          color:#fca5a5;
+          font-weight:bold;
+        }
+
+        .assisted-not-voted {
+          color:#86efac;
+          font-weight:bold;
+        }
+      </style>
+
+      <div style="
+        display:flex;
+        justify-content:space-between;
+        align-items:center;
+        gap:12px;
+        flex-wrap:wrap;
+      ">
+        <div>
+          <div style="
+            color:#d9b76b;
+            font-size:11px;
+            letter-spacing:2px;
+            font-weight:bold;
+          ">FERRAMENTA RESTRITA</div>
+
+          <h2 style="margin:5px 0;">
+            🗳️ Votação assistida
+          </h2>
+
+          <p style="margin:0;opacity:.8;font-size:13px;">
+            Registro individual de voto por cargo.
+          </p>
+        </div>
+
+        <span style="
+          padding:7px 11px;
+          border:1px solid #b58b35;
+          border-radius:20px;
+          color:#e8cb8c;
+          font-size:11px;
+          font-weight:bold;
+        ">DESENVOLVEDOR</span>
+      </div>
+
+      <div style="
+        margin-top:17px;
+        padding:12px;
+        border-left:3px solid #d9b76b;
+        background:rgba(255,255,255,.07);
+        font-size:13px;
+        line-height:1.6;
+      ">
+        Utilize esta ferramenta somente com a autorização expressa do eleitor.
+        O operador terá acesso à escolha registrada. Confirme a identidade
+        do eleitor antes de continuar.
+      </div>
+
+      <label for="assistedTitle">
+        Número do título eleitoral
+      </label>
+
+      <input
+        id="assistedTitle"
+        type="text"
+        inputmode="numeric"
+        placeholder="Digite o número do título"
+        autocomplete="off"
+      >
+
+      <button id="assistedSearchButton" type="button">
+        🔎 PESQUISAR ELEITOR
+      </button>
+
+      <div id="assistedStatus" style="display:none;"></div>
+
+      <div id="assistedVotingArea" style="display:none;">
+
+        <label for="assistedOffice">
+          Selecione o cargo
+        </label>
+
+        <select id="assistedOffice">
+          <option value="">Selecione um cargo</option>
+        </select>
+
+        <div id="assistedOfficeStatus"></div>
+
+        <div id="assistedChoiceArea" style="display:none;">
+
+          <label for="assistedChoice">
+            Escolha informada pelo eleitor
+          </label>
+
+          <select id="assistedChoice">
+            <option value="">Selecione o candidato</option>
+          </select>
+
+          <button id="assistedConfirmButton" type="button">
+            CONFIRMAR E REGISTRAR VOTO
+          </button>
+        </div>
+      </div>
+
+      <div id="assistedReceipt"></div>
+    `;
+
+    $('developerArea').appendChild(card);
+
+    $('assistedSearchButton').addEventListener('click', searchAssistedVoter);
+
+    $('assistedTitle').addEventListener('keydown', event => {
+      if (event.key === 'Enter') {
+        event.preventDefault();
+        searchAssistedVoter();
+      }
+    });
+
+    $('assistedOffice').addEventListener('change', loadAssistedOffice);
+
+    $('assistedConfirmButton').addEventListener('click', confirmAssistedVote);
+  }
+
+  function clearAssistedVoting() {
+    assistedStatus = null;
+    assistedCandidates = [];
+    assistedReceipt = null;
+    assistedBusy = false;
+
+    if ($('assistedTitle')) $('assistedTitle').value = '';
+    if ($('assistedStatus')) {
+      $('assistedStatus').innerHTML = '';
+      $('assistedStatus').style.display = 'none';
+    }
+    if ($('assistedVotingArea')) {
+      $('assistedVotingArea').style.display = 'none';
+    }
+    if ($('assistedOffice')) {
+      $('assistedOffice').innerHTML = '<option value="">Selecione um cargo</option>';
+    }
+    if ($('assistedOfficeStatus')) $('assistedOfficeStatus').innerHTML = '';
+    if ($('assistedChoiceArea')) $('assistedChoiceArea').style.display = 'none';
+    if ($('assistedChoice')) {
+      $('assistedChoice').innerHTML = '<option value="">Selecione o candidato</option>';
+    }
+    if ($('assistedReceipt')) {
+      $('assistedReceipt').innerHTML = '';
+      $('assistedReceipt').style.display = 'none';
+    }
+  }
+
+  function updateAssistedElection() {
+    if (!developer) return;
+
+    const card = $('assistedVotingCard');
+    if (!card) return;
+
+    const electionId = $('electionSelect')?.value;
+    const election = elections.find(e => e.id === electionId);
+
+    const status = election?.status;
+
+    const title = card.querySelector('h2');
+
+    if (title) {
+      title.textContent = '🗳️ Votação assistida';
+    }
+
+    const notice = card.querySelector('div[style*="border-left"]');
+
+    if (notice) {
+      if (status !== 'open') {
+        notice.innerHTML =
+          '<b>Esta eleição não está aberta.</b> A votação assistida só funciona quando o estado da eleição for ABERTA.';
+      } else {
+        notice.innerHTML =
+          'Utilize esta ferramenta somente com a autorização expressa do eleitor. O operador terá acesso à escolha registrada. Confirme a identidade do eleitor antes de continuar.';
+      }
+    }
+
+    const disabled = status !== 'open';
+
+    if ($('assistedTitle')) $('assistedTitle').disabled = disabled;
+    if ($('assistedSearchButton')) $('assistedSearchButton').disabled = disabled;
+
+    if (disabled && $('assistedStatus')) {
+      $('assistedStatus').style.display = 'block';
+      $('assistedStatus').textContent =
+        'A votação assistida está indisponível porque esta eleição não está aberta.';
+    }
+  }
+
+  async function searchAssistedVoter() {
+    if (!developer) {
+      alert('Acesso exclusivo ao desenvolvedor.');
+      return;
+    }
+
+    const electionId = $('electionSelect')?.value;
+    const titleNumber = $('assistedTitle')?.value.trim();
+
+    if (!electionId) {
+      alert('Selecione uma eleição primeiro.');
+      return;
+    }
+
+    if (!titleNumber) {
+      alert('Digite o número do título eleitoral.');
+      return;
+    }
+
+    const election = elections.find(e => e.id === electionId);
+
+    if (election?.status !== 'open') {
+      alert('A votação desta eleição não está aberta.');
+      return;
+    }
+
+    try {
+      $('assistedSearchButton').disabled = true;
+      $('assistedSearchButton').textContent = 'PESQUISANDO...';
+
+      $('assistedStatus').style.display = 'block';
+      $('assistedStatus').textContent = 'Consultando cadastro eleitoral...';
+
+      $('assistedVotingArea').style.display = 'none';
+      $('assistedReceipt').style.display = 'none';
+
+      assistedReceipt = null;
+
+      const result = await rpc('sesg_assisted_voter_status', {
+        p_election: electionId,
+        p_title_number: titleNumber
+      });
+
+      if (!result || result.ok === false) {
+        throw new Error(result?.message || 'Eleitor não encontrado.');
+      }
+
+      if (result.election_status !== 'open') {
+        throw new Error('A eleição não está aberta.');
+      }
+
+      assistedStatus = result;
+
+      const voterName = result.display_name || 'Nome não informado';
+      const voterTitle = result.title_number || titleNumber;
+      const voterOffices = Array.isArray(result.offices) ? result.offices : [];
+
+      $('assistedStatus').innerHTML = `
+        <div style="color:#86efac;font-weight:bold;">
+          ✓ ELEITOR ENCONTRADO
+        </div>
+
+        <div style="margin-top:8px;">
+          <b>Nome:</b> ${esc(voterName)}<br>
+          <b>Título:</b> ${esc(voterTitle)}
+        </div>
+
+        <div style="margin-top:14px;font-weight:bold;">
+          Situação por cargo:
+        </div>
+
+        ${
+          voterOffices.map(office => `
+            <div class="assisted-office-row">
+              ${esc(office.office_name || office.name)}
+              —
+              ${
+                office.voted
+                  ? '<span class="assisted-voted">JÁ VOTOU</span>'
+                  : '<span class="assisted-not-voted">PENDENTE</span>'
+              }
+            </div>
+          `).join('')
+        }
+      `;
+
+      $('assistedVotingArea').style.display = 'block';
+
+      $('assistedOffice').innerHTML =
+        '<option value="">Selecione um cargo</option>' +
+        voterOffices.map(office => `
+          <option value="${esc(office.office_id)}">
+            ${esc(office.office_name || office.name)}
+            ${office.voted ? ' — JÁ VOTOU' : ' — PENDENTE'}
+          </option>
+        `).join('');
+
+      $('assistedOfficeStatus').innerHTML = '';
+      $('assistedChoiceArea').style.display = 'none';
+
+    } catch (error) {
+      assistedStatus = null;
+      $('assistedStatus').innerHTML = `
+        <span style="color:#fca5a5;font-weight:bold;">
+          ${esc(error.message || 'Erro ao pesquisar eleitor.')}
+        </span>
+      `;
+      $('assistedVotingArea').style.display = 'none';
+
+    } finally {
+      $('assistedSearchButton').disabled = false;
+      $('assistedSearchButton').textContent = '🔎 PESQUISAR ELEITOR';
+    }
+  }
+
+  async function loadAssistedOffice() {
+    const officeId = $('assistedOffice')?.value;
+
+    $('assistedChoiceArea').style.display = 'none';
+    $('assistedOfficeStatus').innerHTML = '';
+    $('assistedCandidates') && ($('assistedCandidates').innerHTML = '');
+
+    if (!officeId || !assistedStatus) return;
+
+    const office = assistedStatus.offices?.find(o =>
+      o.office_id === officeId
+    );
+
+    if (!office) {
+      $('assistedOfficeStatus').textContent = 'Cargo não encontrado.';
+      return;
+    }
+
+    if (office.voted) {
+      $('assistedOfficeStatus').innerHTML = `
+        <div style="
+          padding:13px;
+          border-radius:8px;
+          background:rgba(180,35,24,.2);
+          color:#fca5a5;
+          font-weight:bold;
+        ">
+          🔒 Este eleitor já votou neste cargo.
+          <br>
+          Não é permitido registrar outro voto para este cargo.
+        </div>
+      `;
+      return;
+    }
+
+    try {
+      $('assistedOfficeStatus').textContent = 'Carregando candidatos...';
+
+      const { data, error } = await sb
+        .from('candidates')
+        .select('id,number,name,party,active')
+        .eq('office_id', officeId)
+        .eq('active', true)
+        .order('number');
+
+      if (error) throw error;
+
+      assistedCandidates = data || [];
+
+      $('assistedChoice').innerHTML =
+        '<option value="">Selecione o candidato</option>' +
+        assistedCandidates.map(candidate => `
+          <option value="${esc(candidate.number)}">
+            ${esc(candidate.number)} — ${esc(candidate.name)}
+            ${candidate.party ? ' (' + esc(candidate.party) + ')' : ''}
+          </option>
+        `).join('') +
+        '<option value="BRANCO">VOTO EM BRANCO</option>';
+
+      $('assistedOfficeStatus').innerHTML = `
+        <div style="
+          padding:12px;
+          border-radius:8px;
+          background:rgba(21,128,61,.2);
+          color:#86efac;
+        ">
+          ✓ Este eleitor ainda não votou neste cargo.
+          <br>
+          Confirme com o eleitor a opção escolhida antes de registrar.
+        </div>
+      `;
+
+      $('assistedChoiceArea').style.display = 'block';
+
+      if (!assistedCandidates.length) {
+        $('assistedOfficeStatus').innerHTML += `
+          <p style="color:#fca5a5;">
+            Atenção: não há candidatos ativos cadastrados para este cargo.
+            O voto em branco continua disponível.
+          </p>
+        `;
+      }
+
+    } catch (error) {
+      $('assistedOfficeStatus').innerHTML = `
+        <span style="color:#fca5a5;">
+          ${esc(error.message || 'Não foi possível carregar os candidatos.')}
+        </span>
+      `;
+    }
+  }
+
+  async function confirmAssistedVote() {
+    if (!developer || assistedBusy) return;
+
+    const electionId = $('electionSelect')?.value;
+    const titleNumber = $('assistedTitle')?.value.trim();
+    const officeId = $('assistedOffice')?.value;
+    const choice = $('assistedChoice')?.value;
+
+    if (!assistedStatus || !electionId || !titleNumber || !officeId) {
+      alert('Pesquise um eleitor e selecione um cargo.');
+      return;
+    }
+
+    if (!choice) {
+      alert('Selecione um candidato ou voto em branco.');
+      return;
+    }
+
+    const office = assistedStatus.offices?.find(o =>
+      o.office_id === officeId
+    );
+
+    if (!office) {
+      alert('Cargo inválido.');
+      return;
+    }
+
+    if (office.voted) {
+      alert('Este eleitor já votou neste cargo.');
+      return;
+    }
+
+    const candidate = choice === 'BRANCO'
+      ? null
+      : assistedCandidates.find(c => String(c.number) === String(choice));
+
+    if (choice !== 'BRANCO' && !candidate) {
+      alert('O candidato selecionado não foi encontrado.');
+      return;
+    }
+
+    const voterName = assistedStatus.display_name || 'Eleitor';
+    const choiceName = candidate
+      ? `${candidate.number} — ${candidate.name}`
+      : 'VOTO EM BRANCO';
+
+    const confirmed = confirm(
+      'CONFIRMAÇÃO DO VOTO ASSISTIDO\n\n' +
+      `Eleitor: ${voterName}\n` +
+      `Título: ${titleNumber}\n` +
+      `Cargo: ${office.office_name || office.name}\n` +
+      `Escolha: ${choiceName}\n\n` +
+      'Confirme que o eleitor autorizou este procedimento e informou esta escolha.\n\n' +
+      'O voto será registrado definitivamente.'
+    );
+
+    if (!confirmed) return;
+
+    try {
+      assistedBusy = true;
+
+      $('assistedConfirmButton').disabled = true;
+      $('assistedConfirmButton').textContent = 'REGISTRANDO VOTO...';
+
+      const result = await rpc('sesg_assisted_cast_one', {
+        p_election: electionId,
+        p_title_number: titleNumber,
+        p_office: officeId,
+        p_choice: choice
+      });
+
+      if (!result || result.ok === false) {
+        throw new Error(result?.message || 'Não foi possível registrar o voto.');
+      }
+
+      // ATUALIZA SOMENTE O CARGO VOTADO
+
+      office.voted = true;
+
+      const selectedOption = [...$('assistedOffice').options].find(option =>
+        option.value === officeId
+      );
+
+      if (selectedOption) {
+        selectedOption.textContent =
+          `${office.office_name || office.name} — JÁ VOTOU`;
+      }
+
+      $('assistedOfficeStatus').innerHTML = `
+        <div style="
+          padding:13px;
+          border-radius:8px;
+          background:rgba(21,128,61,.2);
+          color:#86efac;
+          font-weight:bold;
+        ">
+          ✓ Voto registrado com sucesso neste cargo.
+          <br>
+          Este cargo agora está bloqueado para novos votos deste eleitor.
+          Os demais cargos continuam independentes.
+        </div>
+      `;
+
+      $('assistedChoiceArea').style.display = 'none';
+
+      assistedReceipt = {
+        election: elections.find(e => e.id === electionId)?.name || 'Eleição',
+        voter: voterName,
+        title: titleNumber,
+        office: office.office_name || office.name,
+        choice: choiceName,
+        receiptId: result.receipt_id || result.id || 'Registro confirmado',
+        date: new Date().toLocaleString('pt-BR')
+      };
+
+      showAssistedReceipt(assistedReceipt);
+
+      say('Voto assistido registrado com sucesso.');
+
+    } catch (error) {
+      errorMessage(error);
+
+    } finally {
+      assistedBusy = false;
+      $('assistedConfirmButton').disabled = false;
+      $('assistedConfirmButton').textContent = 'CONFIRMAR E REGISTRAR VOTO';
+    }
+  }
+
+  function showAssistedReceipt(receipt) {
+    const area = $('assistedReceipt');
+
+    if (!area) return;
+
+    area.style.display = 'block';
+
+    area.innerHTML = `
+      <div style="
+        text-align:center;
+        border-bottom:2px solid #b58b35;
+        padding-bottom:12px;
+        margin-bottom:14px;
+      ">
+        <div style="
+          font-size:11px;
+          letter-spacing:2px;
+          font-weight:bold;
+          color:#8a6a22;
+        ">SES-G · SISTEMA ELEITORAL SIMULATIVO</div>
+
+        <h3 style="margin:8px 0 3px;">
+          COMPROVANTE DE VOTAÇÃO ASSISTIDA
+        </h3>
+
+        <small>Registro de voto por cargo</small>
+      </div>
+
+      <p><b>Eleição:</b> ${esc(receipt.election)}</p>
+      <p><b>Eleitor:</b> ${esc(receipt.voter)}</p>
+      <p><b>Título:</b> ${esc(receipt.title)}</p>
+      <p><b>Cargo:</b> ${esc(receipt.office)}</p>
+      <p><b>Escolha registrada:</b> ${esc(receipt.choice)}</p>
+      <p><b>Data:</b> ${esc(receipt.date)}</p>
+      <p><b>Identificação:</b> ${esc(receipt.receiptId)}</p>
+
+      <div style="
+        margin-top:15px;
+        padding:10px;
+        background:#ecfdf3;
+        color:#027a48;
+        border-radius:7px;
+        text-align:center;
+        font-weight:bold;
+      ">
+        VOTO REGISTRADO COM SUCESSO
+      </div>
+
+      <p style="
+        margin-top:13px;
+        font-size:11px;
+        color:#667085;
+        text-align:center;
+      ">
+        Este comprovante registra a operação de votação assistida.
+        A divulgação da escolha depende da autorização do eleitor.
+      </p>
+
+      <button
+        id="assistedPrintButton"
+        type="button"
+        style="
+          width:100%;
+          background:#101b2b;
+          color:white;
+        "
+      >
+        🖨️ IMPRIMIR / SALVAR EM PDF
+      </button>
+    `;
+
+    $('assistedPrintButton').addEventListener('click', () => {
+      printAssistedReceipt(receipt);
+    });
+  }
+
+  function printAssistedReceipt(receipt) {
+    const printWindow = window.open('', '_blank');
+
+    if (!printWindow) {
+      alert('O navegador bloqueou a janela de impressão. Permita pop-ups para este site.');
+      return;
+    }
+
+    printWindow.document.write(`
+      <!DOCTYPE html>
+      <html lang="pt-BR">
+      <head>
+        <meta charset="UTF-8">
+        <title>Comprovante SES-G</title>
+
+        <style>
+          body {
+            font-family:Arial,sans-serif;
+            color:#101828;
+            padding:35px;
+            max-width:700px;
+            margin:auto;
+          }
+
+          h1 {
+            font-size:20px;
+            text-align:center;
+            margin-bottom:5px;
+          }
+
+          h2 {
+            font-size:15px;
+            text-align:center;
+            margin-top:25px;
+            border-bottom:2px solid #b58b35;
+            padding-bottom:12px;
+          }
+
+          p {
+            padding:9px 0;
+            border-bottom:1px solid #ddd;
+          }
+
+          .success {
+            margin-top:25px;
+            padding:15px;
+            background:#ecfdf3;
+            color:#027a48;
+            text-align:center;
+            font-weight:bold;
+          }
+
+          .foot {
+            margin-top:25px;
+            font-size:11px;
+            color:#667085;
+            text-align:center;
+          }
+
+          @media print {
+            body { padding:10px; }
+          }
+        </style>
+      </head>
+
+      <body>
+        <h1>SES-G</h1>
+        <div style="text-align:center;">
+          SISTEMA ELEITORAL SIMULATIVO
+        </div>
+
+        <h2>COMPROVANTE DE VOTAÇÃO ASSISTIDA</h2>
+
+        <p><b>Eleição:</b> ${esc(receipt.election)}</p>
+        <p><b>Eleitor:</b> ${esc(receipt.voter)}</p>
+        <p><b>Título:</b> ${esc(receipt.title)}</p>
+        <p><b>Cargo:</b> ${esc(receipt.office)}</p>
+        <p><b>Escolha registrada:</b> ${esc(receipt.choice)}</p>
+        <p><b>Data:</b> ${esc(receipt.date)}</p>
+        <p><b>Identificação:</b> ${esc(receipt.receiptId)}</p>
+
+        <div class="success">
+          VOTO REGISTRADO COM SUCESSO
+        </div>
+
+        <div class="foot">
+          Comprovante de operação assistida.
+          A divulgação da escolha depende da autorização do eleitor.
+        </div>
+
+        <script>
+          window.onload = () => window.print();
+        <\/script>
+      </body>
+      </html>
+    `);
+
+    printWindow.document.close();
+  }
+
+  // =====================================================
   // FORMULÁRIOS E EVENTOS
+  // =====================================================
 
   function bindForms() {
     $('tenantSelect')?.addEventListener('change', () => {
@@ -1077,6 +1899,8 @@
       setCardVisible('electionForm', developer || tenantAdmin);
 
       if (developer) {
+        setupAssistedVoting();
+
         await loadTenants();
 
         if ($('tenantSelect')) {
