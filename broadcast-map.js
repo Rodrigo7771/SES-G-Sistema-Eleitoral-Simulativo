@@ -62,11 +62,11 @@
   }
 
   function getIbgeUrl(settings) {
-    const scope = settings?.map_scope || 'president';
+    const scope = settings?.map_scope || 'brazil_states';
     const stateCode = String(settings?.state_code || '').trim();
     const muniCode = String(settings?.municipality_code || '').trim();
 
-    if (scope === 'president') {
+    if (scope === 'brazil_states' || scope === 'president') {
       return {
         url: 'https://servicodados.ibge.gov.br/api/v3/malhas/paises/BR?resolucao=2&formato=application/vnd.geo+json',
         label: 'Brasil — Estados (UF · IBGE)',
@@ -74,7 +74,7 @@
       };
     }
 
-    if (scope === 'governor') {
+    if (scope === 'state_municipalities' || scope === 'governor') {
       if (!stateCode) {
         return { supported: false, reason: 'Selecione o estado (UF) nas configurações da transmissão para carregar os municípios do IBGE.' };
       }
@@ -85,7 +85,7 @@
       };
     }
 
-    if (scope === 'municipal') {
+    if (scope === 'municipality' || scope === 'municipal') {
       if (!muniCode) {
         return { supported: false, reason: 'Informe o código IBGE do município para exibir a malha municipal.' };
       }
