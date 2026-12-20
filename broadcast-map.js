@@ -42,8 +42,11 @@
     '#667085'
   ];
 
+  const UNCOUNTED_COLOR = '#263042';
+
   const geoCache = new Map();
   const namesCache = new Map();
+  let activeState = null;
 
   const esc = value => String(value ?? '').replace(/[&<>"']/g, c => ({
     '&': '&amp;',
@@ -231,7 +234,7 @@
       share: denom > 0 ? Number(c.votes || 0) / denom : 0
     }));
 
-    if (!weights.length) return { assignments: new Map(), weights: [] };
+    if (!weights.length) return { assignments: new Map(), weights: [], revealOrder: [] };
 
     const scored = features.map((feat, i) => {
       const props = feat.properties || {};
@@ -242,7 +245,8 @@
       const name = String(rawName || ufNameByCode(territoryId) || `Área ${territoryId}`);
       const key = `${settings?.election_id || ''}:${office.id}:${territoryId}`;
       const score = hash32(key);
-      return { territoryId, name, score, feat };
+      const revealScore = hash32('reveal:' + key);
+      return { territoryId, name, score, revealScore, feat };
     });
 
     const assignments = new Map();
@@ -274,7 +278,11 @@
       }
     }
 
-    return { assignments, weights };
+    const revealOrder = [...scored]
+      .sort((a, b) => a.revealScore - b.revealScore)
+      .map(s => s.territoryId);
+
+    return { assignments, weights, revealOrder };
   }
 
   function simulateLocalBreakdown(electionId, officeId, territoryId, leader, weights) {
@@ -284,10 +292,7 @@
       const h = hash32(`${electionId || ''}:${officeId}:${territoryId}:${w.id}`);
       const noise = 0.65 + (h % 70) / 100;
       const base = Math.max(0.05, w.share || (1 / weights.length));
-      return {
-        ...w,
-        raw: base * noise
-      };
+      return { ...w, raw: base * noise };
     });
 
     const leaderEntry = raws.find(r => r.id === leader.id);
@@ -322,7 +327,42 @@
     }));
   }
 
+  function updateProgress(progress) {
+    if (!activeState) return;
+    const p = Math.max(0, Math.min(1, Number(progress || 0)));
+    const total = activeState.revealOrder.length;
+    const targetCount = Math.floor(total * p);
+
+    const tally = activeState.tally;
+    while (activeState.revealedCount < targetCount) {
+      const id = activeState.revealOrder[activeState.revealedCount];
+      const w = activeState.assignments.get(id) || activeState.weights[0];
+      const el = activeState.pathEls.get(id);
+      if (el && w) {
+        el.setAttribute('fill', w.color);
+        tally.set(w.id, (tally.get(w.id) || 0) + 1);
+      }
+      activeState.revealedCount++;
+    }
+
+    const legendEl = activeState.legendEl;
+    if (legendEl) {
+      const counted = activeState.revealedCount || 0;
+      legendEl.innerHTML = activeState.weights.map(w => {
+        const count = tally.get(w.id) || 0;
+        const areaPct = counted ? ((count / counted) * 100).toFixed(0) : '0';
+        return `
+          <div class="map-legend-item">
+            <span class="map-swatch" style="background:${w.color}"></span>
+            <span>${esc(w.number)} · ${esc(w.name)} <small style="opacity:.75;">(${count} · ${areaPct}%)</small></span>
+          </div>
+        `;
+      }).join('');
+    }
+  }
+
   async function renderBroadcastMap(container, settings, office, electionId) {
+    activeState = null;
     if (!container) return;
 
     if (!settings || settings.map_enabled === false) {
@@ -374,17 +414,13 @@
         height - pad - (lat - bounds.minLat) * scale
       ];
 
-      const { assignments, weights } = buildAssignments(
+      const { assignments, weights, revealOrder } = buildAssignments(
         features,
         office.candidates || [],
         { ...settings, election_id: electionId },
         office,
         muniNames
       );
-
-      const tally = new Map();
-      weights.forEach(w => tally.set(w.id, 0));
-      assignments.forEach(w => tally.set(w.id, (tally.get(w.id) || 0) + 1));
 
       const metaById = new Map();
       const strokeW = features.length > 200 ? '0.25' : '0.6';
@@ -399,22 +435,9 @@
         const d = geometryToPath(feat.geometry, project);
         if (!d) return '';
         const w = assignments.get(territoryId) || weights[0];
-        const fill = w ? w.color : '#344054';
-
         metaById.set(territoryId, { territoryId, name, leader: w });
 
-        return `<path d="${d}" fill="${fill}" stroke="#101827" stroke-width="${strokeW}" style="cursor:pointer;transition:opacity .15s;" data-territory="${esc(territoryId)}"><title>${esc(name)} — clique para ver percentuais simulados</title></path>`;
-      }).join('');
-
-      const legendHtml = weights.map(w => {
-        const count = tally.get(w.id) || 0;
-        const areaPct = features.length ? ((count / features.length) * 100).toFixed(0) : '0';
-        return `
-          <div class="map-legend-item">
-            <span class="map-swatch" style="background:${w.color}"></span>
-            <span>${esc(w.number)} · ${esc(w.name)} <small style="opacity:.75;">(${count} · ${areaPct}%)</small></span>
-          </div>
-        `;
+        return `<path d="${d}" fill="${UNCOUNTED_COLOR}" stroke="#101827" stroke-width="${strokeW}" style="cursor:pointer;transition:fill .35s ease,opacity .15s;" data-territory="${esc(territoryId)}"><title>${esc(name)} — clique para ver percentuais simulados</title></path>`;
       }).join('');
 
       container.innerHTML = `
@@ -432,12 +455,27 @@
           <div id="mapTerritoryDetail" style="margin-top:12px;padding:12px;border-radius:10px;background:#0b1220;border:1px solid #344054;font-size:13px;color:#e4e7ec;">
             <span style="opacity:.75;">Clique em um estado ou município no mapa para ver os percentuais simulados.</span>
           </div>
-          <div class="map-legend">${legendHtml}</div>
+          <div class="map-legend" id="mapLegendDynamic"></div>
         </div>
       `;
 
       const detailBox = container.querySelector('#mapTerritoryDetail');
       const allPaths = container.querySelectorAll('path[data-territory]');
+      const pathEls = new Map();
+      allPaths.forEach(p => pathEls.set(p.dataset.territory, p));
+
+      const tally = new Map();
+      weights.forEach(w => tally.set(w.id, 0));
+
+      activeState = {
+        assignments,
+        weights,
+        revealOrder,
+        revealedCount: 0,
+        pathEls,
+        tally,
+        legendEl: container.querySelector('#mapLegendDynamic')
+      };
 
       const showDetail = territoryId => {
         const meta = metaById.get(territoryId);
@@ -475,6 +513,8 @@
       allPaths.forEach(path => {
         path.addEventListener('click', () => showDetail(path.dataset.territory));
       });
+
+      updateProgress(0);
     } catch (err) {
       container.innerHTML = `
         <div class="map-card">
@@ -487,6 +527,7 @@
 
   window.SESG_BROADCAST_MAP = {
     UF_LIST,
-    render: renderBroadcastMap
+    render: renderBroadcastMap,
+    updateProgress
   };
 })();
