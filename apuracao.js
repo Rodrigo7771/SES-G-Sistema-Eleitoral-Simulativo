@@ -4,7 +4,7 @@
   const cfg = window.SESG_CONFIG || {};
   const params = new URLSearchParams(location.search);
   const electionId = params.get('id');
-  const OFFICE_DURATION_MS = 120000;
+  const OFFICE_DURATION_MS = 300000;
   const YT_VIDEO_ID = 'TfN_3ov44eQ';
   const BANNER_IMAGE = 'banner.png'; // Nome da imagem que você subiu no GitHub
 
