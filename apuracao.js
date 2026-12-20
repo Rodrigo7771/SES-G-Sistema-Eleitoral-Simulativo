@@ -5,6 +5,8 @@
   const params = new URLSearchParams(location.search);
   const electionId = params.get('id');
   const OFFICE_DURATION_MS = 120000;
+  const YT_VIDEO_ID = 'TfN_3ov44eQ';
+  const BANNER_IMAGE = 'banner.png'; // Nome da imagem que você subiu no GitHub
 
   const $ = id => document.getElementById(id);
 
@@ -13,6 +15,7 @@
   let broadcastSettings = null;
   let current = 0;
   let timer = null;
+  let musicPlaying = false;
 
   const esc = value => String(value ?? '').replace(/[&<>"']/g, c => ({
     '&': '&amp;',
@@ -33,6 +36,96 @@
       h = Math.imul(h, 16777619);
     }
     return h >>> 0;
+  }
+
+  function showPreBroadcastScreen() {
+    if ($('preBroadcastOverlay')) return;
+
+    const overlay = document.createElement('div');
+    overlay.id = 'preBroadcastOverlay';
+    overlay.style.cssText = `
+      position: fixed;
+      inset: 0;
+      z-index: 9999;
+      background: #0b1220 url('${BANNER_IMAGE}') center center / cover no-repeat;
+      display: flex;
+      flex-direction: column;
+      justify-content: flex-end;
+      align-items: center;
+      padding: 32px;
+      box-sizing: border-box;
+    `;
+
+    overlay.innerHTML = `
+      <div id="ytMusicWrap" style="position:fixed;width:1px;height:1px;opacity:0;pointer-events:none;overflow:hidden;"></div>
+      <div style="
+        display: flex;
+        flex-wrap: wrap;
+        gap: 12px;
+        justify-content: center;
+        align-items: center;
+        background: rgba(11, 18, 32, 0.72);
+        backdrop-filter: blur(8px);
+        padding: 14px 20px;
+        border-radius: 14px;
+        border: 1px solid rgba(255, 255, 255, 0.16);
+        box-shadow: 0 12px 32px rgba(0,0,0,0.45);
+      ">
+        <button id="btnToggleMusic" type="button" style="
+          padding: 12px 18px;
+          border-radius: 9px;
+          border: 1px solid #475467;
+          background: #101828;
+          color: #f9fafb;
+          font-size: 14px;
+          font-weight: 700;
+          cursor: pointer;
+        ">🔊 Ativar música</button>
+
+        <button id="btnStartBroadcast" type="button" style="
+          padding: 12px 24px;
+          border-radius: 9px;
+          border: 0;
+          background: #12b76a;
+          color: #0b1220;
+          font-size: 15px;
+          font-weight: 900;
+          letter-spacing: 0.4px;
+          cursor: pointer;
+        ">▶ INICIAR APURAÇÃO</button>
+      </div>
+    `;
+
+    document.body.appendChild(overlay);
+
+    const toggleBtn = $('btnToggleMusic');
+    const ytWrap = $('ytMusicWrap');
+
+    toggleBtn?.addEventListener('click', () => {
+      if (!musicPlaying) {
+        ytWrap.innerHTML = `<iframe
+          width="10"
+          height="10"
+          src="https://www.youtube.com/embed/${YT_VIDEO_ID}?autoplay=1&loop=1&playlist=${YT_VIDEO_ID}&controls=0&enablejsapi=1"
+          allow="autoplay; encrypted-media"
+          frameborder="0"
+        ></iframe>`;
+        musicPlaying = true;
+        toggleBtn.textContent = '🔇 Parar música';
+      } else {
+        ytWrap.innerHTML = '';
+        musicPlaying = false;
+        toggleBtn.textContent = '🔊 Ativar música';
+      }
+    });
+
+    $('btnStartBroadcast')?.addEventListener('click', () => {
+      ytWrap.innerHTML = ''; // Para a música ao iniciar
+      musicPlaying = false;
+      overlay.remove();
+      say('Apuração disponível. Iniciando transmissão...');
+      renderOffice();
+    });
   }
 
   async function loadSettings() {
@@ -407,8 +500,8 @@
       await loadSettings();
       await loadResults();
 
-      say('Apuração disponível. Iniciando transmissão...');
-      renderOffice();
+      say('Aguardando início da transmissão...');
+      showPreBroadcastScreen();
     } catch (error) {
       $('broadcastContent').innerHTML =
         `<div class="broadcast-error">${esc(error.message)}</div>`;
