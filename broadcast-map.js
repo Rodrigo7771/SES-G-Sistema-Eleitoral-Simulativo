@@ -31,6 +31,48 @@
     { code: '53', sigla: 'DF', name: 'Distrito Federal' }
   ];
 
+  // Principais cidades por estado (adicione ou remova como quiser)
+  const QUICK_PICKS_BY_UF = {
+    '31': [
+      'Belo Horizonte',
+      'Uberlândia',
+      'Contagem',
+      'Juiz de Fora',
+      'Betim',
+      'Montes Claros',
+      'Ribeirão das Neves',
+      'Uberaba'
+    ],
+    '35': [
+      'São Paulo',
+      'Guarulhos',
+      'Campinas',
+      'São Bernardo do Campo',
+      'Santo André',
+      'Ribeirão Preto',
+      'Osasco',
+      'Sorocaba'
+    ],
+    '33': [
+      'Rio de Janeiro',
+      'São Gonçalo',
+      'Duque de Caxias',
+      'Nova Iguaçu',
+      'Niterói',
+      'Campos dos Goytacazes'
+    ],
+    '29': [
+      'Salvador',
+      'Feira de Santana',
+      'Vitória da Conquista',
+      'Camaçari',
+      'Juazeiro',
+      'Ilhéus'
+    ]
+  };
+
+  const QUICK_PICKS_BRAZIL = ['SP', 'RJ', 'MG', 'BA', 'PR', 'RS', 'PE', 'CE'];
+
   const PALETTE = [
     '#1570ef',
     '#12b76a',
@@ -86,6 +128,8 @@
         url: 'https://servicodados.ibge.gov.br/api/v3/malhas/paises/BR?intrarregiao=UF&qualidade=minima&formato=application/vnd.geo+json',
         namesUrl: null,
         label: 'Brasil — Estados (UF · IBGE)',
+        mode: 'brazil',
+        stateCode: '',
         supported: true
       };
     }
@@ -99,6 +143,8 @@
         url: `https://servicodados.ibge.gov.br/api/v3/malhas/estados/${encodeURIComponent(stateCode)}?intrarregiao=municipio&qualidade=minima&formato=application/vnd.geo+json`,
         namesUrl: `https://servicodados.ibge.gov.br/api/v1/localidades/estados/${encodeURIComponent(stateCode)}/municipios`,
         label: `${ufLabel} — Municípios (IBGE)`,
+        mode: 'state',
+        stateCode,
         supported: true
       };
     }
@@ -111,6 +157,8 @@
         url: `https://servicodados.ibge.gov.br/api/v3/malhas/municipios/${encodeURIComponent(muniCode)}?formato=application/vnd.geo+json`,
         namesUrl: null,
         label: `Município ${muniCode} (IBGE)`,
+        mode: 'municipality',
+        stateCode: '',
         supported: true
       };
     }
@@ -367,6 +415,26 @@
     }
   }
 
+  function buildQuickPicks(cfg, searchableList) {
+    const wanted = cfg.mode === 'brazil'
+      ? QUICK_PICKS_BRAZIL
+      : (QUICK_PICKS_BY_UF[cfg.stateCode] || []);
+
+    if (!wanted.length) return [];
+
+    const picks = [];
+    wanted.forEach(label => {
+      const norm = normalizeText(label);
+      const found = searchableList.find(item =>
+        item.normName === norm || item.normName.includes(`(${norm})`) || item.normName.includes(norm)
+      );
+      if (found && !picks.some(p => p.territoryId === found.territoryId)) {
+        picks.push({ label, territoryId: found.territoryId });
+      }
+    });
+    return picks;
+  }
+
   async function renderBroadcastMap(container, settings, office, electionId) {
     activeState = null;
     if (!container) return;
@@ -446,6 +514,23 @@
         return `<path d="${d}" fill="${UNCOUNTED_COLOR}" stroke="#101827" stroke-width="${strokeW}" style="cursor:pointer;transition:fill .35s ease,opacity .15s;" data-territory="${esc(territoryId)}"><title>${esc(name)} — clique para ver percentuais simulados</title></path>`;
       }).join('');
 
+      const searchableList = [...metaById.values()].sort((a, b) => a.name.localeCompare(b.name, 'pt-BR'));
+      const quickPicks = buildQuickPicks(cfg, searchableList);
+
+      const quickPicksHtml = quickPicks.length
+        ? `
+          <div id="mapQuickPicks" style="display:flex;flex-wrap:wrap;gap:6px;margin:0 0 10px;">
+            ${quickPicks.map(q => `
+              <button
+                type="button"
+                data-quick="${esc(q.territoryId)}"
+                style="padding:4px 9px;border-radius:999px;border:1px solid #344054;background:#101827;color:#d0d5dd;font-size:11px;font-weight:700;cursor:pointer;"
+              >${esc(q.label)}</button>
+            `).join('')}
+          </div>
+        `
+        : '';
+
       container.innerHTML = `
         <div class="map-card">
           <div class="map-disclaimer">REPRESENTAÇÃO TERRITORIAL ILUSTRATIVA — DISTRIBUIÇÃO SIMULADA. NÃO REPRESENTA A LOCALIZAÇÃO REAL DOS VOTOS.</div>
@@ -453,7 +538,7 @@
             <strong>${esc(cfg.label)}</strong>
             <small>${features.length} área(s) · clique para detalhar</small>
           </div>
-          <div style="position:relative;margin:10px 0;">
+          <div style="position:relative;margin:10px 0 8px;">
             <input
               id="mapTerritorySearch"
               type="search"
@@ -466,13 +551,14 @@
               style="display:none;position:absolute;top:100%;left:0;right:0;z-index:20;margin-top:4px;max-height:190px;overflow-y:auto;background:#101827;border:1px solid #344054;border-radius:8px;box-shadow:0 8px 24px rgba(0,0,0,.45);"
             ></div>
           </div>
+          ${quickPicksHtml}
           <div class="map-svg-wrap">
             <svg viewBox="0 0 ${width} ${height}" role="img" aria-label="${esc(cfg.label)}">
               ${pathsSvg}
             </svg>
           </div>
           <div id="mapTerritoryDetail" style="margin-top:12px;padding:12px;border-radius:10px;background:#0b1220;border:1px solid #344054;font-size:13px;color:#e4e7ec;">
-            <span style="opacity:.75;">Clique em um estado ou município no mapa (ou pesquise acima) para ver os percentuais simulados.</span>
+            <span style="opacity:.75;">Clique em um estado ou município no mapa (ou use os atalhos acima) para ver os percentuais simulados.</span>
           </div>
           <div class="map-legend" id="mapLegendDynamic"></div>
         </div>
@@ -497,8 +583,6 @@
         tally,
         legendEl: container.querySelector('#mapLegendDynamic')
       };
-
-      const searchableList = [...metaById.values()].sort((a, b) => a.name.localeCompare(b.name, 'pt-BR'));
 
       const showDetail = territoryId => {
         const meta = metaById.get(territoryId);
@@ -579,6 +663,16 @@
           });
         });
       };
+
+      container.querySelectorAll('button[data-quick]').forEach(btn => {
+        btn.addEventListener('click', () => {
+          const id = btn.dataset.quick;
+          const picked = metaById.get(id);
+          if (picked && searchInput) searchInput.value = picked.name;
+          if (searchResults) searchResults.style.display = 'none';
+          showDetail(id);
+        });
+      });
 
       if (searchInput && searchResults) {
         searchInput.addEventListener('input', () => {
