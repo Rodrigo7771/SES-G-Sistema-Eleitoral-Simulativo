@@ -143,10 +143,9 @@
         <label>
           Tipo de território (IBGE)
           <select id="bcastMapScope">
-            <option value="president">Eleições presidenciais (Brasil · Estados)</option>
-            <option value="governor">Governador (Estado · Municípios)</option>
-            <option value="municipal">Municipais (Município)</option>
-            <option value="other">Outras eleições (sem divisão oficial)</option>
+            <option value="brazil_states">Eleições presidenciais (Brasil · Estados)</option>
+            <option value="state_municipalities">Governador (Estado · Municípios)</option>
+            <option value="municipality">Municipais (Município)</option>
           </select>
         </label>
         <label>
@@ -208,7 +207,12 @@
     }
 
     if ($('bcastMapEnabled')) $('bcastMapEnabled').value = row?.map_enabled === false ? 'false' : 'true';
-    if ($('bcastMapScope')) $('bcastMapScope').value = row?.map_scope || 'president';
+    if ($('bcastMapScope')) {
+      const scope = row?.map_scope || 'brazil_states';
+      $('bcastMapScope').value = ['brazil_states', 'state_municipalities', 'municipality'].includes(scope)
+        ? scope
+        : 'brazil_states';
+    }
     if ($('bcastStateCode')) $('bcastStateCode').value = row?.state_code || '';
     if ($('bcastMunicipalityCode')) $('bcastMunicipalityCode').value = row?.municipality_code || '';
     if ($('bcastStartOffice')) $('bcastStartOffice').value = row?.start_office_id || '';
@@ -229,7 +233,7 @@
       await rpc('sesg_save_broadcast_settings', {
         p_election: electionId,
         p_map_enabled: $('bcastMapEnabled')?.value !== 'false',
-        p_map_scope: $('bcastMapScope')?.value || 'president',
+        p_map_scope: $('bcastMapScope')?.value || 'brazil_states',
         p_state_code: $('bcastStateCode')?.value || null,
         p_municipality_code: $('bcastMunicipalityCode')?.value.trim() || null,
         p_start_office: $('bcastStartOffice')?.value || null,
