@@ -43,6 +43,7 @@
   ];
 
   const geoCache = new Map();
+  const namesCache = new Map();
 
   const esc = value => String(value ?? '').replace(/[&<>"']/g, c => ({
     '&': '&amp;',
@@ -73,7 +74,8 @@
 
     if (scope === 'brazil_states' || scope === 'president') {
       return {
-        url: 'https://servicodados.ibge.gov.br/api/v3/malhas/paises/BR?resolucao=2&formato=application/vnd.geo+json',
+        url: 'https://servicodados.ibge.gov.br/api/v3/malhas/paises/BR?intrarregiao=UF&qualidade=minima&formato=application/vnd.geo+json',
+        namesUrl: null,
         label: 'Brasil — Estados (UF · IBGE)',
         supported: true
       };
@@ -85,7 +87,8 @@
       }
       const ufLabel = ufNameByCode(stateCode) || `Estado ${stateCode}`;
       return {
-        url: `https://servicodados.ibge.gov.br/api/v3/malhas/estados/${encodeURIComponent(stateCode)}?resolucao=5&formato=application/vnd.geo+json`,
+        url: `https://servicodados.ibge.gov.br/api/v3/malhas/estados/${encodeURIComponent(stateCode)}?intrarregiao=municipio&qualidade=minima&formato=application/vnd.geo+json`,
+        namesUrl: `https://servicodados.ibge.gov.br/api/v1/localidades/estados/${encodeURIComponent(stateCode)}/municipios`,
         label: `${ufLabel} — Municípios (IBGE)`,
         supported: true
       };
@@ -97,6 +100,7 @@
       }
       return {
         url: `https://servicodados.ibge.gov.br/api/v3/malhas/municipios/${encodeURIComponent(muniCode)}?formato=application/vnd.geo+json`,
+        namesUrl: null,
         label: `Município ${muniCode} (IBGE)`,
         supported: true
       };
@@ -108,32 +112,48 @@
     };
   }
 
-  async function fetchGeoJson(url) {
-    if (geoCache.has(url)) return geoCache.get(url);
+  async function fetchJsonCached(url, cacheMap, prefix) {
+    if (cacheMap.has(url)) return cacheMap.get(url);
 
-    const storageKey = 'sesg_ibge_' + hash32(url);
+    const storageKey = prefix + hash32(url);
     try {
       const cached = sessionStorage.getItem(storageKey);
       if (cached) {
         const parsed = JSON.parse(cached);
-        geoCache.set(url, parsed);
+        cacheMap.set(url, parsed);
         return parsed;
       }
     } catch {}
 
     const resp = await fetch(url);
     if (!resp.ok) {
-      throw new Error(`Falha ao consultar malha do IBGE (HTTP ${resp.status}).`);
+      throw new Error(`Falha ao consultar API do IBGE (HTTP ${resp.status}).`);
     }
 
-    const geojson = await resp.json();
-    geoCache.set(url, geojson);
+    const data = await resp.json();
+    cacheMap.set(url, data);
 
     try {
-      sessionStorage.setItem(storageKey, JSON.stringify(geojson));
+      sessionStorage.setItem(storageKey, JSON.stringify(data));
     } catch {}
 
-    return geojson;
+    return data;
+  }
+
+  async function fetchMunicipalityNames(namesUrl) {
+    const map = new Map();
+    if (!namesUrl) return map;
+    try {
+      const list = await fetchJsonCached(namesUrl, namesCache, 'sesg_ibge_names_');
+      if (Array.isArray(list)) {
+        list.forEach(item => {
+          if (item?.id && item?.nome) {
+            map.set(String(item.id), String(item.nome));
+          }
+        });
+      }
+    } catch {}
+    return map;
   }
 
   function extractFeatures(geojson) {
@@ -192,7 +212,7 @@
     return '';
   }
 
-  function buildAssignments(features, candidates, settings, office) {
+  function buildAssignments(features, candidates, settings, office, muniNames) {
     const saved = settings?.territory_assignments && typeof settings.territory_assignments === 'object'
       ? settings.territory_assignments
       : null;
@@ -218,7 +238,7 @@
       const territoryId = String(
         props.codarea || props.CD_MUN || props.CD_UF || props.id || feat.id || `area_${i}`
       );
-      const rawName = props.nome || props.NM_MUN || props.NM_UF;
+      const rawName = props.nome || props.NM_MUN || props.NM_UF || muniNames?.get(territoryId);
       const name = String(rawName || ufNameByCode(territoryId) || `Área ${territoryId}`);
       const key = `${settings?.election_id || ''}:${office.id}:${territoryId}`;
       const score = hash32(key);
@@ -260,11 +280,9 @@
   function simulateLocalBreakdown(electionId, officeId, territoryId, leader, weights) {
     if (!weights.length) return [];
 
-    // Gera pesos determinísticos para cada candidato neste território,
-    // garantindo que o candidato "vencedor" da cor fique sempre em 1º lugar.
     const raws = weights.map(w => {
       const h = hash32(`${electionId || ''}:${officeId}:${territoryId}:${w.id}`);
-      const noise = 0.65 + (h % 70) / 100; // 0.65 .. 1.34
+      const noise = 0.65 + (h % 70) / 100;
       const base = Math.max(0.05, w.share || (1 / weights.length));
       return {
         ...w,
@@ -294,7 +312,6 @@
       }))
       .sort((a, b) => b.pct - a.pct);
 
-    // Ajuste fino para somar exatamente 100.0%
     const rounded = rows.map(r => Math.floor(r.pct * 10) / 10);
     const diff = Math.round((100 - rounded.reduce((a, b) => a + b, 0)) * 10) / 10;
     if (rounded.length) rounded[0] = Math.max(0, Math.round((rounded[0] + diff) * 10) / 10);
@@ -335,7 +352,10 @@
     `;
 
     try {
-      const geojson = await fetchGeoJson(cfg.url);
+      const [geojson, muniNames] = await Promise.all([
+        fetchJsonCached(cfg.url, geoCache, 'sesg_ibge_v2_'),
+        fetchMunicipalityNames(cfg.namesUrl)
+      ]);
       const features = extractFeatures(geojson);
       if (!features.length) {
         throw new Error('Malha geográfica vazia retornada pelo IBGE.');
@@ -358,22 +378,23 @@
         features,
         office.candidates || [],
         { ...settings, election_id: electionId },
-        office
+        office,
+        muniNames
       );
 
-      // Resumo de quantos territórios cada candidato lidera
       const tally = new Map();
       weights.forEach(w => tally.set(w.id, 0));
       assignments.forEach(w => tally.set(w.id, (tally.get(w.id) || 0) + 1));
 
       const metaById = new Map();
+      const strokeW = features.length > 200 ? '0.25' : '0.6';
 
       const pathsSvg = features.map((feat, i) => {
         const props = feat.properties || {};
         const territoryId = String(
           props.codarea || props.CD_MUN || props.CD_UF || props.id || feat.id || `area_${i}`
         );
-        const rawName = props.nome || props.NM_MUN || props.NM_UF;
+        const rawName = props.nome || props.NM_MUN || props.NM_UF || muniNames.get(territoryId);
         const name = String(rawName || ufNameByCode(territoryId) || `Área ${territoryId}`);
         const d = geometryToPath(feat.geometry, project);
         if (!d) return '';
@@ -382,7 +403,7 @@
 
         metaById.set(territoryId, { territoryId, name, leader: w });
 
-        return `<path d="${d}" fill="${fill}" stroke="#101827" stroke-width="0.6" style="cursor:pointer;transition:opacity .15s;" data-territory="${esc(territoryId)}"><title>${esc(name)} — clique para ver percentuais simulados</title></path>`;
+        return `<path d="${d}" fill="${fill}" stroke="#101827" stroke-width="${strokeW}" style="cursor:pointer;transition:opacity .15s;" data-territory="${esc(territoryId)}"><title>${esc(name)} — clique para ver percentuais simulados</title></path>`;
       }).join('');
 
       const legendHtml = weights.map(w => {
