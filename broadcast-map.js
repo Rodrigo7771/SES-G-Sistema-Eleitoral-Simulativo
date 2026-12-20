@@ -56,6 +56,12 @@
     "'": '&#39;'
   }[c]));
 
+  const normalizeText = value => String(value ?? '')
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase()
+    .trim();
+
   function hash32(str) {
     let h = 2166136261 >>> 0;
     for (let i = 0; i < str.length; i++) {
@@ -435,7 +441,7 @@
         const d = geometryToPath(feat.geometry, project);
         if (!d) return '';
         const w = assignments.get(territoryId) || weights[0];
-        metaById.set(territoryId, { territoryId, name, leader: w });
+        metaById.set(territoryId, { territoryId, name, normName: normalizeText(name), leader: w });
 
         return `<path d="${d}" fill="${UNCOUNTED_COLOR}" stroke="#101827" stroke-width="${strokeW}" style="cursor:pointer;transition:fill .35s ease,opacity .15s;" data-territory="${esc(territoryId)}"><title>${esc(name)} — clique para ver percentuais simulados</title></path>`;
       }).join('');
@@ -447,19 +453,34 @@
             <strong>${esc(cfg.label)}</strong>
             <small>${features.length} área(s) · clique para detalhar</small>
           </div>
+          <div style="position:relative;margin:10px 0;">
+            <input
+              id="mapTerritorySearch"
+              type="search"
+              placeholder="Buscar cidade ou estado pelo nome..."
+              autocomplete="off"
+              style="width:100%;box-sizing:border-box;padding:9px 12px;border-radius:8px;border:1px solid #344054;background:#0b1220;color:#e4e7ec;font-size:13px;outline:none;"
+            />
+            <div
+              id="mapSearchResults"
+              style="display:none;position:absolute;top:100%;left:0;right:0;z-index:20;margin-top:4px;max-height:190px;overflow-y:auto;background:#101827;border:1px solid #344054;border-radius:8px;box-shadow:0 8px 24px rgba(0,0,0,.45);"
+            ></div>
+          </div>
           <div class="map-svg-wrap">
             <svg viewBox="0 0 ${width} ${height}" role="img" aria-label="${esc(cfg.label)}">
               ${pathsSvg}
             </svg>
           </div>
           <div id="mapTerritoryDetail" style="margin-top:12px;padding:12px;border-radius:10px;background:#0b1220;border:1px solid #344054;font-size:13px;color:#e4e7ec;">
-            <span style="opacity:.75;">Clique em um estado ou município no mapa para ver os percentuais simulados.</span>
+            <span style="opacity:.75;">Clique em um estado ou município no mapa (ou pesquise acima) para ver os percentuais simulados.</span>
           </div>
           <div class="map-legend" id="mapLegendDynamic"></div>
         </div>
       `;
 
       const detailBox = container.querySelector('#mapTerritoryDetail');
+      const searchInput = container.querySelector('#mapTerritorySearch');
+      const searchResults = container.querySelector('#mapSearchResults');
       const allPaths = container.querySelectorAll('path[data-territory]');
       const pathEls = new Map();
       allPaths.forEach(p => pathEls.set(p.dataset.territory, p));
@@ -477,12 +498,20 @@
         legendEl: container.querySelector('#mapLegendDynamic')
       };
 
+      const searchableList = [...metaById.values()].sort((a, b) => a.name.localeCompare(b.name, 'pt-BR'));
+
       const showDetail = territoryId => {
         const meta = metaById.get(territoryId);
         if (!meta || !detailBox || !meta.leader) return;
 
         allPaths.forEach(p => {
-          p.style.opacity = p.dataset.territory === territoryId ? '1' : '0.68';
+          const isSelected = p.dataset.territory === territoryId;
+          p.style.opacity = isSelected ? '1' : '0.62';
+          p.setAttribute('stroke', isSelected ? '#ffffff' : '#101827');
+          p.setAttribute('stroke-width', isSelected ? '1.6' : strokeW);
+          if (isSelected && p.parentNode) {
+            p.parentNode.appendChild(p);
+          }
         });
 
         const breakdown = simulateLocalBreakdown(
@@ -510,8 +539,82 @@
         `;
       };
 
+      const renderSuggestions = query => {
+        const q = normalizeText(query);
+        if (!q) {
+          searchResults.style.display = 'none';
+          searchResults.innerHTML = '';
+          return;
+        }
+
+        const matches = searchableList
+          .filter(item => item.normName.includes(q))
+          .slice(0, 8);
+
+        if (!matches.length) {
+          searchResults.innerHTML = `<div style="padding:9px 12px;font-size:12px;color:#98a2b3;">Nenhuma cidade ou estado encontrado.</div>`;
+          searchResults.style.display = 'block';
+          return;
+        }
+
+        searchResults.innerHTML = matches.map(item => `
+          <button
+            type="button"
+            data-pick="${esc(item.territoryId)}"
+            style="display:flex;align-items:center;justify-content:space-between;width:100%;padding:8px 12px;border:0;border-bottom:1px solid #1e293b;background:transparent;color:#e4e7ec;font-size:13px;text-align:left;cursor:pointer;"
+          >
+            <span>${esc(item.name)}</span>
+            <span style="width:9px;height:9px;border-radius:2px;background:${item.leader?.color || '#344054'};display:inline-block;"></span>
+          </button>
+        `).join('');
+        searchResults.style.display = 'block';
+
+        searchResults.querySelectorAll('button[data-pick]').forEach(btn => {
+          btn.addEventListener('click', () => {
+            const id = btn.dataset.pick;
+            const picked = metaById.get(id);
+            if (picked) searchInput.value = picked.name;
+            searchResults.style.display = 'none';
+            showDetail(id);
+          });
+        });
+      };
+
+      if (searchInput && searchResults) {
+        searchInput.addEventListener('input', () => {
+          renderSuggestions(searchInput.value);
+          if (!searchInput.value.trim()) {
+            allPaths.forEach(p => {
+              p.style.opacity = '1';
+              p.setAttribute('stroke', '#101827');
+              p.setAttribute('stroke-width', strokeW);
+            });
+          }
+        });
+
+        searchInput.addEventListener('keydown', e => {
+          if (e.key === 'Enter') {
+            e.preventDefault();
+            const firstBtn = searchResults.querySelector('button[data-pick]');
+            if (firstBtn) firstBtn.click();
+          } else if (e.key === 'Escape') {
+            searchResults.style.display = 'none';
+          }
+        });
+
+        searchInput.addEventListener('focus', () => {
+          if (searchInput.value.trim()) renderSuggestions(searchInput.value);
+        });
+      }
+
       allPaths.forEach(path => {
-        path.addEventListener('click', () => showDetail(path.dataset.territory));
+        path.addEventListener('click', () => {
+          const id = path.dataset.territory;
+          const meta = metaById.get(id);
+          if (meta && searchInput) searchInput.value = meta.name;
+          if (searchResults) searchResults.style.display = 'none';
+          showDetail(id);
+        });
       });
 
       updateProgress(0);
