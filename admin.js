@@ -449,6 +449,53 @@
       };
     }
 
+    let runoffButton = $('createRunoffButton');
+    if (!runoffButton && $('electionSelect')) {
+      runoffButton = document.createElement('button');
+      runoffButton.id = 'createRunoffButton';
+      runoffButton.type = 'button';
+      runoffButton.textContent = '⚔️ Criar 2º turno';
+      runoffButton.style.cssText = 'margin:12px 8px;padding:13px 20px;background:#b58b35;color:#101827;border:0;border-radius:8px;font-weight:bold;cursor:pointer;';
+      $('electionSelect').insertAdjacentElement('afterend', runoffButton);
+
+      runoffButton.addEventListener('click', async () => {
+        const electionId = $('electionSelect')?.value;
+        if (!electionId) return;
+        const currentElection = elections.find(e => e.id === electionId);
+        const suggested = (currentElection?.name || 'Eleição') + ' — 2º Turno';
+        const customName = prompt(
+          'Nome da eleição do 2º turno:\n\n(Ela será criada como RASCUNHO e NÃO abrirá automaticamente para os eleitores.)',
+          suggested
+        );
+        if (customName === null) return;
+
+        try {
+          runoffButton.disabled = true;
+          runoffButton.textContent = 'Criando 2º turno...';
+          const result = await rpc('sesg_create_runoff_election', {
+            p_source_election: electionId,
+            p_name: customName.trim() || null
+          });
+          alert(
+            `2º turno criado em RASCUNHO com sucesso!\n\n` +
+            `${result.offices ?? 0} cargo(s) e ${result.candidates ?? 0} candidato(s) copiados.\n` +
+            `Quando chegar a data da votação, clique em "Abrir votação".`
+          );
+          await loadElections(result.election_id || null);
+          say('2º turno criado em rascunho.');
+        } catch (error) {
+          errorMessage(error);
+        } finally {
+          runoffButton.disabled = false;
+          runoffButton.textContent = '⚔️ Criar 2º turno';
+        }
+      });
+    }
+
+    if (runoffButton) {
+      runoffButton.classList.toggle('hidden', !(mayManage && ['voting_closed', 'published'].includes(status)));
+    }
+
     setCardVisible('officeForm', mayManage);
     setCardVisible('candidateForm', mayManage);
 
