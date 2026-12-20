@@ -363,4 +363,44 @@
               <h3>${esc(office.name)}</h3>
               ${leader
                 ? `
-                  <p><b>${esc(leader.
+                 <p><b>${esc(leader.number)} — ${esc(leader.name)}</b></p>
+                  <p>${esc(leader.party || 'Sem partido')} · ${leader.votes} votos (${leaderPct.toFixed(1)}% dos válidos)</p>
+                `
+                : '<p>Nenhum candidato cadastrado.</p>'}
+            </div>
+          `;
+        }).join('')}
+      </div>
+    `;
+
+    $('broadcastActions').innerHTML =
+      '<button onclick="location.reload()">Recarregar resultados</button>';
+
+    say('Transmissão concluída.');
+  }
+
+  async function boot() {
+    try {
+      if (!window.supabase || !cfg.SUPABASE_URL || !cfg.SUPABASE_ANON_KEY) {
+        throw new Error('Configuração do Supabase ausente.');
+      }
+
+      sb = window.supabase.createClient(
+        cfg.SUPABASE_URL,
+        cfg.SUPABASE_ANON_KEY
+      );
+
+      await loadSettings();
+      await loadResults();
+
+      say('Apuração disponível. Iniciando transmissão...');
+      renderOffice();
+    } catch (error) {
+      $('broadcastContent').innerHTML =
+        `<div class="broadcast-error">${esc(error.message)}</div>`;
+      say('Não foi possível iniciar a transmissão.');
+    }
+  }
+
+  boot();
+})();
