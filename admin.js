@@ -35,6 +35,15 @@
     { code: '53', sigla: 'DF', name: 'Distrito Federal' }
   ];
 
+  const SCOPE_LABELS = {
+    brazil_states: 'Eleições presidenciais (Brasil · Estados)',
+    president: 'Eleições presidenciais (Brasil · Estados)',
+    state_municipalities: 'Governador (Estado · Municípios)',
+    governor: 'Governador (Estado · Municípios)',
+    municipality: 'Municipais (Município)',
+    municipal: 'Municipais (Município)'
+  };
+
   const esc = value => String(value ?? '').replace(/[&<>"']/g, c => ({
     '&': '&amp;',
     '<': '&lt;',
@@ -52,6 +61,7 @@
   let offices = [];
   let booting = false;
   let currentAssignments = null;
+  let currentBroadcastRow = null;
 
   // ESTADO DA VOTAÇÃO ASSISTIDA
   let assistedStatus = null;
@@ -109,8 +119,69 @@
     if ($('electionDetail')) $('electionDetail').textContent = message;
     if ($('results')) $('results').textContent = '';
     show('broadcastSettingsCard', false);
+    currentBroadcastRow = null;
+    currentAssignments = null;
 
     clearAssistedVoting();
+  }
+
+  function ufLabel(code) {
+    const found = UF_OPTIONS.find(u => String(u.code) === String(code));
+    return found ? `${found.sigla} — ${found.name}` : String(code || '—');
+  }
+
+  function officeLabel(officeId) {
+    if (!officeId) return 'Ordem padrão do cargo';
+    const found = offices.find(o => String(o.id) === String(officeId));
+    return found ? `${found.display_order}. ${found.name}` : String(officeId);
+  }
+
+  function renderBroadcastSummary(row) {
+    const box = $('bcastConfigSummary');
+    const delBtn = $('deleteBroadcastSettingsBtn');
+    if (!box) return;
+
+    if (!row || (!row.map_scope && row.map_enabled === undefined && !row.state_code && !row.municipality_code && !row.start_office_id)) {
+      box.innerHTML = `
+        <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;">
+          <strong style="color:#f79009;">Nenhuma configuração salva para esta eleição</strong>
+          <span style="font-size:11px;padding:2px 8px;border-radius:999px;background:rgba(247,144,9,.16);color:#f79009;font-weight:700;">PADRÃO</span>
+        </div>
+        <div style="opacity:.8;margin-top:4px;font-size:12px;">A transmissão usará mapa habilitado (Brasil · Estados) e ordem padrão dos cargos até você salvar.</div>
+      `;
+      if (delBtn) delBtn.disabled = true;
+      return;
+    }
+
+    const enabled = row.map_enabled !== false;
+    const scope = row.map_scope || 'brazil_states';
+    box.innerHTML = `
+      <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;margin-bottom:6px;">
+        <strong style="color:#12b76a;">Configuração salva na eleição</strong>
+        <span style="font-size:11px;padding:2px 8px;border-radius:999px;background:rgba(18,183,106,.16);color:#12b76a;font-weight:700;">SALVA</span>
+      </div>
+      <div style="font-size:13px;line-height:1.55;">
+        <div><b>Mapa:</b> ${enabled ? 'Habilitado' : 'Desabilitado'}</div>
+        <div><b>Território:</b> ${esc(SCOPE_LABELS[scope] || scope)}</div>
+        <div><b>Estado (UF):</b> ${row.state_code ? esc(ufLabel(row.state_code)) : '—'}</div>
+        <div><b>Código IBGE:</b> ${row.municipality_code ? esc(row.municipality_code) : '—'}</div>
+        <div><b>Cargo inicial:</b> ${esc(officeLabel(row.start_office_id))}</div>
+      </div>
+    `;
+    if (delBtn) delBtn.disabled = false;
+  }
+
+  function fillBroadcastFields(row) {
+    if ($('bcastMapEnabled')) $('bcastMapEnabled').value = row?.map_enabled === false ? 'false' : 'true';
+    if ($('bcastMapScope')) {
+      const scope = row?.map_scope || 'brazil_states';
+      $('bcastMapScope').value = ['brazil_states', 'state_municipalities', 'municipality'].includes(scope)
+        ? scope
+        : 'brazil_states';
+    }
+    if ($('bcastStateCode')) $('bcastStateCode').value = row?.state_code || '';
+    if ($('bcastMunicipalityCode')) $('bcastMunicipalityCode').value = row?.municipality_code || '';
+    if ($('bcastStartOffice')) $('bcastStartOffice').value = row?.start_office_id || '';
   }
 
   function ensureBroadcastSettingsCard() {
@@ -132,6 +203,9 @@
 
     section.innerHTML = `
       <h3 style="margin-top:0;">Configurações da transmissão (apuracao.html)</h3>
+      <div id="bcastConfigSummary" style="margin-bottom:14px;padding:12px 14px;border-radius:10px;border:1px solid #cbd5e1;background:rgba(15,23,42,0.04);">
+        Verificando configuração salva...
+      </div>
       <div class="formgrid">
         <label>
           Mapa eleitoral
@@ -169,8 +243,10 @@
       <small style="display:block;opacity:.75;margin-top:8px;">
         Duração fixa: 120 segundos por cargo. Mapa ilustrativo e proporcional aos votos (não representa localização real).
       </small>
-      <div style="margin-top:12px;">
+      <div style="display:flex;flex-wrap:wrap;gap:8px;margin-top:12px;">
         <button type="button" id="saveBroadcastSettingsBtn">Salvar configurações da transmissão</button>
+        <button type="button" id="editBroadcastSettingsBtn" class="secondary">Editar / recarregar</button>
+        <button type="button" id="deleteBroadcastSettingsBtn" class="danger" disabled>Excluir configuração</button>
       </div>
     `;
 
@@ -182,6 +258,15 @@
     }
 
     $('saveBroadcastSettingsBtn')?.addEventListener('click', saveBroadcastSettings);
+    $('editBroadcastSettingsBtn')?.addEventListener('click', () => {
+      const electionId = $('electionSelect')?.value;
+      if (!electionId) return;
+      loadBroadcastSettings(electionId).then(() => {
+        $('bcastMapScope')?.focus();
+        say('Campos carregados para edição.');
+      });
+    });
+    $('deleteBroadcastSettingsBtn')?.addEventListener('click', deleteBroadcastSettings);
   }
 
   async function loadBroadcastSettings(electionId) {
@@ -191,6 +276,7 @@
     if (!electionId || !mayManage) return;
 
     currentAssignments = null;
+    currentBroadcastRow = null;
 
     if ($('bcastStartOffice')) {
       $('bcastStartOffice').innerHTML =
@@ -206,17 +292,13 @@
       row = null;
     }
 
-    if ($('bcastMapEnabled')) $('bcastMapEnabled').value = row?.map_enabled === false ? 'false' : 'true';
-    if ($('bcastMapScope')) {
-      const scope = row?.map_scope || 'brazil_states';
-      $('bcastMapScope').value = ['brazil_states', 'state_municipalities', 'municipality'].includes(scope)
-        ? scope
-        : 'brazil_states';
+    currentBroadcastRow = row && typeof row === 'object' ? row : null;
+    if (currentBroadcastRow?.territory_assignments) {
+      currentAssignments = currentBroadcastRow.territory_assignments;
     }
-    if ($('bcastStateCode')) $('bcastStateCode').value = row?.state_code || '';
-    if ($('bcastMunicipalityCode')) $('bcastMunicipalityCode').value = row?.municipality_code || '';
-    if ($('bcastStartOffice')) $('bcastStartOffice').value = row?.start_office_id || '';
-    if (row?.territory_assignments) currentAssignments = row.territory_assignments;
+
+    fillBroadcastFields(currentBroadcastRow);
+    renderBroadcastSummary(currentBroadcastRow);
   }
 
   async function saveBroadcastSettings() {
@@ -230,7 +312,7 @@
         btn.textContent = 'Salvando...';
       }
 
-      await rpc('sesg_save_broadcast_settings', {
+      const payload = {
         p_election: electionId,
         p_map_enabled: $('bcastMapEnabled')?.value !== 'false',
         p_map_scope: $('bcastMapScope')?.value || 'brazil_states',
@@ -238,8 +320,11 @@
         p_municipality_code: $('bcastMunicipalityCode')?.value.trim() || null,
         p_start_office: $('bcastStartOffice')?.value || null,
         p_assignments: currentAssignments || {}
-      });
+      };
 
+      await rpc('sesg_save_broadcast_settings', payload);
+
+      await loadBroadcastSettings(electionId);
       alert('Configurações da transmissão salvas com sucesso!');
       say('Configurações da transmissão atualizadas.');
     } catch (error) {
@@ -248,6 +333,48 @@
       if (btn) {
         btn.disabled = false;
         btn.textContent = 'Salvar configurações da transmissão';
+      }
+    }
+  }
+
+  async function deleteBroadcastSettings() {
+    const electionId = $('electionSelect')?.value;
+    if (!electionId) return alert('Selecione uma eleição.');
+    if (!confirm('Deseja realmente excluir a configuração salva da transmissão desta eleição?\n\nEla voltará ao padrão automático.')) return;
+
+    const btn = $('deleteBroadcastSettingsBtn');
+    try {
+      if (btn) {
+        btn.disabled = true;
+        btn.textContent = 'Excluindo...';
+      }
+
+      let deleted = false;
+      try {
+        await rpc('sesg_delete_broadcast_settings', { p_election: electionId });
+        deleted = true;
+      } catch {
+        const { error } = await sb
+          .from('broadcast_settings')
+          .delete()
+          .eq('election_id', electionId);
+        if (error) throw error;
+        deleted = true;
+      }
+
+      if (deleted) {
+        currentAssignments = null;
+        currentBroadcastRow = null;
+        await loadBroadcastSettings(electionId);
+        alert('Configuração da transmissão excluída com sucesso!');
+        say('Configuração da transmissão removida.');
+      }
+    } catch (error) {
+      errorMessage(error);
+    } finally {
+      if (btn) {
+        btn.textContent = 'Excluir configuração';
+        btn.disabled = !currentBroadcastRow;
       }
     }
   }
