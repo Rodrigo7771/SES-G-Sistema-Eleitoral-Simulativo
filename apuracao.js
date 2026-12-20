@@ -226,12 +226,14 @@
     const totalValidBallots = ballotSeq.length;
     const shownVotes = office.candidates.map(() => 0);
     let revealedCount = 0;
+    let lastMapUpdateSec = -10;
 
     const duration = OFFICE_DURATION_MS;
     const start = Date.now();
 
     timer = setInterval(() => {
       const progress = Math.min(1, (Date.now() - start) / duration);
+      const elapsedSec = Math.floor((Date.now() - start) / 1000);
       const targetRevealed = Math.min(
         totalValidBallots,
         Math.floor(totalValidBallots * progress)
@@ -253,7 +255,13 @@
       if ($('overallProgressBar')) {
         $('overallProgressBar').style.width = (progress * 100).toFixed(1) + '%';
       }
-      if (showMap && window.SESG_BROADCAST_MAP?.updateProgress) {
+
+      if (
+        showMap &&
+        window.SESG_BROADCAST_MAP?.updateProgress &&
+        (elapsedSec - lastMapUpdateSec >= 10 || progress >= 1)
+      ) {
+        lastMapUpdateSec = elapsedSec;
         window.SESG_BROADCAST_MAP.updateProgress(progress);
       }
 
