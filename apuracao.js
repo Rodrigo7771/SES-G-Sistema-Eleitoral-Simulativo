@@ -120,10 +120,6 @@
     if ($('electionName')) $('electionName').textContent = data[0].election_name;
   }
 
-  /**
-   * Calcula a curva de votos simulada durante a apuração (0..1)
-   * com reviravoltas realistas até convergir 100% no resultado oficial.
-   */
   function getDramaticVotes(office, progress) {
     const cands = office.candidates;
     const realValid = office.validVotes || 0;
@@ -132,27 +128,21 @@
       return cands.map(() => 0);
     }
 
-    // Convergência final garantida
     if (progress >= 0.995) {
       return cands.map(c => c.votes);
     }
 
-    // Quantidade total de votos "apurados" até este instante
     const totalShown = Math.max(1, Math.round(realValid * progress));
-
-    // Envoltória de drama: forte entre 10% e 82%, zera suavemente até 96%
     const envelope = progress < 0.96
       ? Math.sin(Math.min(1, progress / 0.96) * Math.PI)
       : 0;
 
-    // Fase de oscilação para gerar reviravoltas naturais (empates e viradas)
     const rawWeights = cands.map((c, idx) => {
       const baseShare = c.votes / realValid;
       const seed = hash32(`${electionId || ''}:${office.id}:${c.id}`) % 1000;
-      const freq = 2.6 + (seed % 18) / 10; // ~2.6 a 4.3 ciclos de virada
+      const freq = 2.6 + (seed % 18) / 10;
       const phase = (seed / 1000) * Math.PI * 2;
 
-      // Dá um leve empurrão extra ao 2º colocado no meio da apuração para gerar viradas
       const underdogBoost = idx === 1
         ? 0.085 * Math.sin(progress * Math.PI * 3.1 + 0.4) * envelope
         : 0;
@@ -169,7 +159,6 @@
     const weightSum = rawWeights.reduce((a, b) => a + b, 0) || 1;
     const simulated = rawWeights.map(w => Math.round((w / weightSum) * totalShown));
 
-    // Nos últimos 8%, faz a transição suave (lerp) para os votos reais
     if (progress > 0.88) {
       const blend = Math.min(1, (progress - 0.88) / 0.12);
       const targetProgress = cands.map(c => Math.round(c.votes * progress));
@@ -179,6 +168,17 @@
     }
 
     return simulated;
+  }
+
+  function applyCandidateOrder(office, votesList) {
+    const containerEl = $('candidateResults');
+    if (!containerEl) return;
+    containerEl.style.display = 'flex';
+    containerEl.style.flexDirection = 'column';
+    office.candidates.forEach((_c, i) => {
+      const card = containerEl.children[i];
+      if (card) card.style.order = String(-(votesList[i] || 0));
+    });
   }
 
   function renderOffice() {
@@ -198,209 +198,4 @@
       </div>
 
       <div class="${showMap ? 'broadcast-grid' : ''}">
-        <div id="candidateResults">
-          ${office.candidates.map((c, i) => `
-            <div class="broadcast-candidate">
-              <div class="candidate-number">${esc(c.number)}</div>
-
-              ${c.photo
-                ? `<img src="${esc(c.photo)}" alt="">`
-                : `<div class="photo-placeholder">FOTO</div>`}
-
-              <div class="candidate-info">
-                <div class="candidate-name">${esc(c.name)}</div>
-                <div class="candidate-party">${esc(c.party || 'Sem partido')}</div>
-                <div class="bar-bg">
-                  <div class="bar-fill" id="bar${i}"></div>
-                </div>
-              </div>
-
-              <div class="candidate-votes">
-                <span id="votes${i}">0</span>
-                <small id="percent${i}">0.0%</small>
-              </div>
-            </div>
-          `).join('')}
-        </div>
-
-        <aside id="broadcastMapArea" class="${showMap ? '' : 'hidden'}"></aside>
-      </div>
-
-      <div class="broadcast-summary">
-        <span>Válidos: <b id="sumValid">0</b></span>
-        <span>Brancos: <b id="sumBlank">0</b></span>
-        <span>Nulos: <b id="sumNull">0</b></span>
-        <span>Total: <b id="sumTotal">0</b></span>
-      </div>
-    `;
-
-    if (showMap && window.SESG_BROADCAST_MAP) {
-      window.SESG_BROADCAST_MAP.render(
-        $('broadcastMapArea'),
-        broadcastSettings,
-        office,
-        electionId
-      );
-    }
-
-    $('broadcastActions').innerHTML = `
-      <p id="countdown">Apurando votos · 120s</p>
-      <button id="nextOffice" disabled>Próximo cargo</button>
-    `;
-
-    const duration = OFFICE_DURATION_MS;
-    const start = Date.now();
-
-    timer = setInterval(() => {
-      const progress = Math.min(1, (Date.now() - start) / duration);
-      const shownVotes = getDramaticVotes(office, progress);
-      const shownValidSum = shownVotes.reduce((a, b) => a + b, 0);
-
-      const shownBlank = Math.round(office.blank * progress);
-      const shownNull = Math.round(office.null * progress);
-
-      if ($('urnasPct')) {
-        $('urnasPct').textContent = `Urnas apuradas: ${(progress * 100).toFixed(1)}% · Ciclo de 120s`;
-      }
-      if ($('sumValid')) $('sumValid').textContent = shownValidSum;
-      if ($('sumBlank')) $('sumBlank').textContent = shownBlank;
-      if ($('sumNull')) $('sumNull').textContent = shownNull;
-      if ($('sumTotal')) $('sumTotal').textContent = shownValidSum + shownBlank + shownNull;
-
-      office.candidates.forEach((c, i) => {
-        const v = shownVotes[i] || 0;
-        const pct = shownValidSum > 0 ? (v / shownValidSum) * 100 : 0;
-
-        const voteEl = $('votes' + i);
-        const percentEl = $('percent' + i);
-        const barEl = $('bar' + i);
-
-        if (voteEl) voteEl.textContent = v;
-        if (percentEl) percentEl.textContent = pct.toFixed(1) + '%';
-        if (barEl) barEl.style.width = pct.toFixed(1) + '%';
-      });
-
-      const remaining = Math.ceil((duration - (Date.now() - start)) / 1000);
-      if ($('countdown')) {
-        $('countdown').textContent = remaining > 0
-          ? `Apurando votos · ${remaining}s restantes`
-          : 'Apuração deste cargo concluída.';
-      }
-
-      if (progress >= 1) {
-        clearInterval(timer);
-
-        const realValid = office.validVotes || 0;
-        if ($('urnasPct')) $('urnasPct').textContent = '100.0% das urnas apuradas · Resultado oficial';
-        if ($('sumValid')) $('sumValid').textContent = realValid;
-        if ($('sumBlank')) $('sumBlank').textContent = office.blank;
-        if ($('sumNull')) $('sumNull').textContent = office.null;
-        if ($('sumTotal')) $('sumTotal').textContent = office.total;
-
-        office.candidates.forEach((c, i) => {
-          const pct = realValid > 0 ? (c.votes / realValid) * 100 : 0;
-          if ($('votes' + i)) $('votes' + i).textContent = c.votes;
-          if ($('percent' + i)) $('percent' + i).textContent = pct.toFixed(1) + '%';
-          if ($('bar' + i)) $('bar' + i).style.width = pct.toFixed(1) + '%';
-        });
-
-        const nextBtn = $('nextOffice');
-        if (nextBtn) {
-          nextBtn.disabled = false;
-          nextBtn.onclick = nextOffice;
-        }
-
-        say('Resultado oficial do cargo apresentado.');
-      }
-    }, 250);
-  }
-
-  function nextOffice() {
-    current++;
-    if (current >= groups.length) {
-      renderFinal();
-    } else {
-      renderOffice();
-    }
-  }
-
-  function renderFinal() {
-    clearInterval(timer);
-
-    $('broadcastContent').innerHTML = `
-      <div class="broadcast-final">
-        <h2>Apuração concluída!</h2>
-        <p>Resultados finais de todos os cargos (percentuais sobre votos válidos).</p>
-
-        ${groups.map(office => {
-          const sorted = [...office.candidates].sort((a, b) => b.votes - a.votes);
-          const valid = office.validVotes || 0;
-          const leader = sorted[0];
-          const leaderPct = valid > 0 && leader ? (leader.votes / valid) * 100 : 0;
-          const needsRunoff = sorted.length >= 2 && valid > 0 && leaderPct <= 50;
-
-          if (needsRunoff) {
-            const finalists = sorted.slice(0, 2);
-            return `
-              <div class="broadcast-winner">
-                <h3>${esc(office.name)}</h3>
-                <p style="display:inline-block;background:#b58b35;color:#101827;padding:5px 12px;border-radius:6px;font-weight:900;font-size:12px;letter-spacing:1px;margin:8px 0;">
-                  2º TURNO CONFIRMADO
-                </p>
-                ${finalists.map(f => {
-                  const pct = valid > 0 ? ((f.votes / valid) * 100).toFixed(1) : '0.0';
-                  return `
-                    <p><b>${esc(f.number)} —${esc(f.name)}</b></p>
-                    <p>${esc(f.party || 'Sem partido')} · ${f.votes} votos (${pct}% dos válidos)</p>
-                  `;
-                }).join('')}
-              </div>
-            `;
-          }
-
-          return `
-            <div class="broadcast-winner">
-              <h3>${esc(office.name)}</h3>
-              ${leader
-                ? `
-                 <p><b>${esc(leader.number)} — ${esc(leader.name)}</b></p>
-                  <p>${esc(leader.party || 'Sem partido')} · ${leader.votes} votos (${leaderPct.toFixed(1)}% dos válidos)</p>
-                `
-                : '<p>Nenhum candidato cadastrado.</p>'}
-            </div>
-          `;
-        }).join('')}
-      </div>
-    `;
-
-    $('broadcastActions').innerHTML =
-      '<button onclick="location.reload()">Recarregar resultados</button>';
-
-    say('Transmissão concluída.');
-  }
-
-  async function boot() {
-    try {
-      if (!window.supabase || !cfg.SUPABASE_URL || !cfg.SUPABASE_ANON_KEY) {
-        throw new Error('Configuração do Supabase ausente.');
-      }
-
-      sb = window.supabase.createClient(
-        cfg.SUPABASE_URL,
-        cfg.SUPABASE_ANON_KEY
-      );
-
-      await loadSettings();
-      await loadResults();
-
-      say('Apuração disponível. Iniciando transmissão...');
-      renderOffice();
-    } catch (error) {
-      $('broadcastContent').innerHTML =
-        `<div class="broadcast-error">${esc(error.message)}</div>`;
-      say('Não foi possível iniciar a transmissão.');
-    }
-  }
-
-  boot();
-})();
+        <div id="candidateResults" style="display
