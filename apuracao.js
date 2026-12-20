@@ -120,11 +120,6 @@
     if ($('electionName')) $('electionName').textContent = data[0].election_name;
   }
 
-  /**
-   * Cria uma fila determinística de votos individuais embaralhados com viés
-   * de reviravolta (o 2º colocado pode abrir frente com votos novos que chegam),
-   * MAS um voto revelado NUNCA diminui nem é retirado de nenhum candidato.
-   */
   function buildBallotSequence(office) {
     const sequence = [];
     const pool = [];
@@ -134,7 +129,6 @@
         const seed = hash32(`${electionId || ''}:${office.id}:${c.id}:${v}`);
         let r = (seed % 10000) / 10000;
 
-        // Viés suave para o 2º colocado receber mais votos no início (reviravolta natural)
         if (idx === 1) r = Math.pow(r, 1.35);
         else if (idx === 0) r = Math.pow(r, 0.78);
 
@@ -172,6 +166,9 @@
         <span class="badge">CARGO ${current + 1} DE ${groups.length}</span>
         <h2>${esc(office.name)}</h2>
         <p id="urnasPct">Urnas apuradas: 0.0% · Ciclo de 120s</p>
+        <div style="max-width:460px;height:10px;margin:10px auto 0;background:#1e293b;border-radius:999px;overflow:hidden;">
+          <div id="overallProgressBar" style="width:0%;height:100%;background:linear-gradient(90deg,#12b76a,#32d583);transition:width .25s linear;"></div>
+        </div>
       </div>
 
       <div class="${showMap ? 'broadcast-grid' : ''}">
@@ -240,7 +237,6 @@
         Math.floor(totalValidBallots * progress)
       );
 
-      // Revela apenas votos NOVOS — nunca decrementa nem remove nenhum voto
       while (revealedCount < targetRevealed) {
         const candIdx = ballotSeq[revealedCount];
         shownVotes[candIdx] = (shownVotes[candIdx] || 0) + 1;
@@ -254,6 +250,13 @@
       if ($('urnasPct')) {
         $('urnasPct').textContent = `Urnas apuradas: ${(progress * 100).toFixed(1)}% · Ciclo de 120s`;
       }
+      if ($('overallProgressBar')) {
+        $('overallProgressBar').style.width = (progress * 100).toFixed(1) + '%';
+      }
+      if (showMap && window.SESG_BROADCAST_MAP?.updateProgress) {
+        window.SESG_BROADCAST_MAP.updateProgress(progress);
+      }
+
       if ($('sumValid')) $('sumValid').textContent = shownValidSum;
       if ($('sumBlank')) $('sumBlank').textContent = shownBlank;
       if ($('sumNull')) $('sumNull').textContent = shownNull;
@@ -288,6 +291,11 @@
         const finalVotes = office.candidates.map(c => c.votes);
 
         if ($('urnasPct')) $('urnasPct').textContent = '100.0% das urnas apuradas · Resultado oficial';
+        if ($('overallProgressBar')) $('overallProgressBar').style.width = '100%';
+        if (showMap && window.SESG_BROADCAST_MAP?.updateProgress) {
+          window.SESG_BROADCAST_MAP.updateProgress(1);
+        }
+
         if ($('sumValid')) $('sumValid').textContent = realValid;
         if ($('sumBlank')) $('sumBlank').textContent = office.blank;
         if ($('sumNull')) $('sumNull').textContent = office.null;
