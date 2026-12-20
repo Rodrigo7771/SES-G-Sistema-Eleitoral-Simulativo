@@ -120,54 +120,31 @@
     if ($('electionName')) $('electionName').textContent = data[0].election_name;
   }
 
-  function getDramaticVotes(office, progress) {
-    const cands = office.candidates;
-    const realValid = office.validVotes || 0;
+  /**
+   * Cria uma fila determinística de votos individuais embaralhados com viés
+   * de reviravolta (o 2º colocado pode abrir frente com votos novos que chegam),
+   * MAS um voto revelado NUNCA diminui nem é retirado de nenhum candidato.
+   */
+  function buildBallotSequence(office) {
+    const sequence = [];
+    const pool = [];
 
-    if (!cands.length || realValid === 0) {
-      return cands.map(() => 0);
-    }
+    office.candidates.forEach((c, idx) => {
+      for (let v = 0; v < c.votes; v++) {
+        const seed = hash32(`${electionId || ''}:${office.id}:${c.id}:${v}`);
+        let r = (seed % 10000) / 10000;
 
-    if (progress >= 0.995) {
-      return cands.map(c => c.votes);
-    }
+        // Viés suave para o 2º colocado receber mais votos no início (reviravolta natural)
+        if (idx === 1) r = Math.pow(r, 1.35);
+        else if (idx === 0) r = Math.pow(r, 0.78);
 
-    const totalShown = Math.max(1, Math.round(realValid * progress));
-    const envelope = progress < 0.96
-      ? Math.sin(Math.min(1, progress / 0.96) * Math.PI)
-      : 0;
-
-    const rawWeights = cands.map((c, idx) => {
-      const baseShare = c.votes / realValid;
-      const seed = hash32(`${electionId || ''}:${office.id}:${c.id}`) % 1000;
-      const freq = 2.6 + (seed % 18) / 10;
-      const phase = (seed / 1000) * Math.PI * 2;
-
-      const underdogBoost = idx === 1
-        ? 0.085 * Math.sin(progress * Math.PI * 3.1 + 0.4) * envelope
-        : 0;
-
-      const leaderDip = idx === 0
-        ? -0.075 * Math.sin(progress * Math.PI * 3.1 + 0.4) * envelope
-        : 0;
-
-      const wave = Math.sin(progress * Math.PI * 2 * freq + phase) * 0.055 * envelope;
-
-      return Math.max(0.015, baseShare + wave + underdogBoost + leaderDip);
+        pool.push({ idx, r });
+      }
     });
 
-    const weightSum = rawWeights.reduce((a, b) => a + b, 0) || 1;
-    const simulated = rawWeights.map(w => Math.round((w / weightSum) * totalShown));
-
-    if (progress > 0.88) {
-      const blend = Math.min(1, (progress - 0.88) / 0.12);
-      const targetProgress = cands.map(c => Math.round(c.votes * progress));
-      return simulated.map((sim, i) =>
-        Math.round(sim * (1 - blend) + targetProgress[i] * blend)
-      );
-    }
-
-    return simulated;
+    pool.sort((a, b) => a.r - b.r);
+    pool.forEach(item => sequence.push(item.idx));
+    return sequence;
   }
 
   function applyCandidateOrder(office, votesList) {
@@ -194,7 +171,7 @@
       <div class="office-title">
         <span class="badge">CARGO ${current + 1} DE ${groups.length}</span>
         <h2>${esc(office.name)}</h2>
-        <p id="urnasPct">Apuração das urnas: 0.0% · Ciclo de 120s</p>
+        <p id="urnasPct">Urnas apuradas: 0.0% · Ciclo de 120s</p>
       </div>
 
       <div class="${showMap ? 'broadcast-grid' : ''}">
@@ -248,16 +225,31 @@
       <button id="nextOffice" disabled>Próximo cargo</button>
     `;
 
+    const ballotSeq = buildBallotSequence(office);
+    const totalValidBallots = ballotSeq.length;
+    const shownVotes = office.candidates.map(() => 0);
+    let revealedCount = 0;
+
     const duration = OFFICE_DURATION_MS;
     const start = Date.now();
 
     timer = setInterval(() => {
       const progress = Math.min(1, (Date.now() - start) / duration);
-      const shownVotes = getDramaticVotes(office, progress);
-      const shownValidSum = shownVotes.reduce((a, b) => a + b, 0);
+      const targetRevealed = Math.min(
+        totalValidBallots,
+        Math.floor(totalValidBallots * progress)
+      );
 
-      const shownBlank = Math.round(office.blank * progress);
-      const shownNull = Math.round(office.null * progress);
+      // Revela apenas votos NOVOS — nunca decrementa nem remove nenhum voto
+      while (revealedCount < targetRevealed) {
+        const candIdx = ballotSeq[revealedCount];
+        shownVotes[candIdx] = (shownVotes[candIdx] || 0) + 1;
+        revealedCount++;
+      }
+
+      const shownValidSum = revealedCount;
+      const shownBlank = Math.floor(office.blank * progress);
+      const shownNull = Math.floor(office.null * progress);
 
       if ($('urnasPct')) {
         $('urnasPct').textContent = `Urnas apuradas: ${(progress * 100).toFixed(1)}% · Ciclo de 120s`;
