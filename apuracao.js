@@ -104,6 +104,7 @@
     const sorted = [...map.values()].sort((a, b) => a.order - b.order);
     sorted.forEach(office => {
       office.candidates.sort((a, b) => b.votes - a.votes);
+      office.validVotes = office.candidates.reduce((sum, c) => sum + c.votes, 0);
     });
 
     groups = orderGroupsWithStartOffice(sorted);
@@ -121,7 +122,7 @@
 
     content.innerHTML = `
       <div class="office-title">
-        <span class="badge">CARGO ${current + 1} DE ${groups.length}</span>
+        <span class="badge">CARGO ${current + 1} DE${groups.length}</span>
         <h2>${esc(office.name)}</h2>
         <p>Resultado oficial dos votos registrados · Ciclo de 120s</p>
       </div>
@@ -156,6 +157,7 @@
       </div>
 
       <div class="broadcast-summary">
+        <span>Válidos: <b>${office.validVotes}</b></span>
         <span>Brancos: <b>${office.blank}</b></span>
         <span>Nulos: <b>${office.null}</b></span>
         <span>Total: <b>${office.total}</b></span>
@@ -178,12 +180,13 @@
 
     const duration = OFFICE_DURATION_MS;
     const start = Date.now();
+    const denom = office.validVotes > 0 ? office.validVotes : office.total;
 
     timer = setInterval(() => {
       const progress = Math.min(1, (Date.now() - start) / duration);
 
       office.candidates.forEach((c, i) => {
-        const percentage = office.total ? (c.votes / office.total) * 100 : 0;
+        const percentage = denom ? (c.votes / denom) * 100 : 0;
         const shown = Math.floor(c.votes * progress);
         const shownPercent = percentage * progress;
 
@@ -207,7 +210,7 @@
         clearInterval(timer);
 
         office.candidates.forEach((c, i) => {
-          const pct = office.total ? (c.votes / office.total) * 100 : 0;
+          const pct = denom ? (c.votes / denom) * 100 : 0;
           if ($('votes' + i)) $('votes' + i).textContent = c.votes;
           if ($('percent' + i)) $('percent' + i).textContent = pct.toFixed(1) + '%';
           if ($('bar' + i)) $('bar' + i).style.width = pct + '%';
@@ -239,20 +242,42 @@
     $('broadcastContent').innerHTML = `
       <div class="broadcast-final">
         <h2>Apuração concluída!</h2>
-        <p>Resultados finais de todos os cargos.</p>
+        <p>Resultados finais de todos os cargos (percentuais sobre votos válidos).</p>
 
         ${groups.map(office => {
           const sorted = [...office.candidates].sort((a, b) => b.votes - a.votes);
-          const winners = sorted.slice(0, 1);
+          const valid = office.validVotes || 0;
+          const leader = sorted[0];
+          const leaderPct = valid > 0 && leader ? (leader.votes / valid) * 100 : 0;
+          const needsRunoff = sorted.length >= 2 && valid > 0 && leaderPct <= 50;
+
+          if (needsRunoff) {
+            const finalists = sorted.slice(0, 2);
+            return `
+              <div class="broadcast-winner">
+                <h3>${esc(office.name)}</h3>
+                <p style="display:inline-block;background:#b58b35;color:#101827;padding:5px 12px;border-radius:6px;font-weight:900;font-size:12px;letter-spacing:1px;margin:8px 0;">
+                  2º TURNO CONFIRMADO
+                </p>
+                ${finalists.map(f => {
+                  const pct = valid > 0 ? ((f.votes / valid) * 100).toFixed(1) : '0.0';
+                  return `
+                    <p><b>${esc(f.number)} —${esc(f.name)}</b></p>
+                    <p>${esc(f.party || 'Sem partido')} · ${f.votes} votos (${pct}% dos válidos)</p>
+                  `;
+                }).join('')}
+              </div>
+            `;
+          }
 
           return `
             <div class="broadcast-winner">
               <h3>${esc(office.name)}</h3>
-              ${winners.length
-                ? winners.map(w => `
-                  <p><b>${esc(w.number)} — ${esc(w.name)}</b></p>
-                  <p>${esc(w.party || 'Sem partido')} · ${w.votes} votos</p>
-                `).join('')
+              ${leader
+                ? `
+                  <p><b>${esc(leader.number)} —${esc(leader.name)}</b></p>
+                  <p>${esc(leader.party || 'Sem partido')} · ${leader.votes} votos (${leaderPct.toFixed(1)}% dos válidos)</p>
+                `
                 : '<p>Nenhum candidato cadastrado.</p>'}
             </div>
           `;
