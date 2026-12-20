@@ -61,6 +61,11 @@
     return h >>> 0;
   }
 
+  function ufNameByCode(code) {
+    const found = UF_LIST.find(u => String(u.code) === String(code));
+    return found ? `${found.name} (${found.sigla})` : '';
+  }
+
   function getIbgeUrl(settings) {
     const scope = settings?.map_scope || 'brazil_states';
     const stateCode = String(settings?.state_code || '').trim();
@@ -78,9 +83,10 @@
       if (!stateCode) {
         return { supported: false, reason: 'Selecione o estado (UF) nas configurações da transmissão para carregar os municípios do IBGE.' };
       }
+      const ufLabel = ufNameByCode(stateCode) || `Estado ${stateCode}`;
       return {
         url: `https://servicodados.ibge.gov.br/api/v3/malhas/estados/${encodeURIComponent(stateCode)}?resolucao=5&formato=application/vnd.geo+json`,
-        label: `Estado ${stateCode} — Municípios (IBGE)`,
+        label: `${ufLabel} — Municípios (IBGE)`,
         supported: true
       };
     }
@@ -192,41 +198,45 @@
       : null;
 
     const officeSaved = saved?.[office.id] || saved?.[office.name] || null;
-    const totalVotes = Math.max(1, Number(office.total || 0) - Number(office.blank || 0) - Number(office.null || 0));
     const sumCandVotes = candidates.reduce((acc, c) => acc + Number(c.votes || 0), 0);
+    const totalVotes = Math.max(1, Number(office.total || 0) - Number(office.blank || 0) - Number(office.null || 0));
     const denom = sumCandVotes > 0 ? sumCandVotes : totalVotes;
 
     const weights = candidates.map((c, idx) => ({
       id: String(c.id),
+      number: c.number,
+      name: c.name,
+      party: c.party || 'Sem partido',
       color: PALETTE[idx % PALETTE.length],
       share: denom > 0 ? Number(c.votes || 0) / denom : 0
     }));
 
-    if (!weights.length) return new Map();
+    if (!weights.length) return { assignments: new Map(), weights: [] };
 
     const scored = features.map((feat, i) => {
       const props = feat.properties || {};
       const territoryId = String(
         props.codarea || props.CD_MUN || props.CD_UF || props.id || feat.id || `area_${i}`
       );
-      const name = String(props.nome || props.NM_MUN || props.NM_UF || territoryId);
+      const rawName = props.nome || props.NM_MUN || props.NM_UF;
+      const name = String(rawName || ufNameByCode(territoryId) || `Área ${territoryId}`);
       const key = `${settings?.election_id || ''}:${office.id}:${territoryId}`;
       const score = hash32(key);
       return { territoryId, name, score, feat };
     });
 
-    const result = new Map();
+    const assignments = new Map();
 
     if (officeSaved && typeof officeSaved === 'object') {
       for (const item of scored) {
         const assignedId = officeSaved[item.territoryId];
         const match = weights.find(w => w.id === String(assignedId));
-        if (match) result.set(item.territoryId, match);
+        if (match) assignments.set(item.territoryId, match);
       }
     }
 
     const unassigned = scored
-      .filter(item => !result.has(item.territoryId))
+      .filter(item => !assignments.has(item.territoryId))
       .sort((a, b) => a.score - b.score);
 
     if (unassigned.length) {
@@ -234,17 +244,65 @@
       for (const w of weights) {
         const count = Math.round(w.share * unassigned.length);
         for (let k = 0; k < count && cursor < unassigned.length; k++, cursor++) {
-          result.set(unassigned[cursor].territoryId, w);
+          assignments.set(unassigned[cursor].territoryId, w);
         }
       }
       const leader = weights[0];
       while (cursor < unassigned.length) {
-        result.set(unassigned[cursor].territoryId, leader);
+        assignments.set(unassigned[cursor].territoryId, leader);
         cursor++;
       }
     }
 
-    return result;
+    return { assignments, weights };
+  }
+
+  function simulateLocalBreakdown(electionId, officeId, territoryId, leader, weights) {
+    if (!weights.length) return [];
+
+    // Gera pesos determinísticos para cada candidato neste território,
+    // garantindo que o candidato "vencedor" da cor fique sempre em 1º lugar.
+    const raws = weights.map(w => {
+      const h = hash32(`${electionId || ''}:${officeId}:${territoryId}:${w.id}`);
+      const noise = 0.65 + (h % 70) / 100; // 0.65 .. 1.34
+      const base = Math.max(0.05, w.share || (1 / weights.length));
+      return {
+        ...w,
+        raw: base * noise
+      };
+    });
+
+    const leaderEntry = raws.find(r => r.id === leader.id);
+    const maxOther = raws
+      .filter(r => r.id !== leader.id)
+      .reduce((m, r) => Math.max(m, r.raw), 0);
+
+    if (leaderEntry && leaderEntry.raw <= maxOther) {
+      const boost = 1.08 + ((hash32(`boost:${territoryId}:${leader.id}`) % 25) / 100);
+      leaderEntry.raw = maxOther * boost;
+    }
+
+    const sum = raws.reduce((acc, r) => acc + r.raw, 0) || 1;
+    const rows = raws
+      .map(r => ({
+        id: r.id,
+        number: r.number,
+        name: r.name,
+        party: r.party,
+        color: r.color,
+        pct: (r.raw / sum) * 100
+      }))
+      .sort((a, b) => b.pct - a.pct);
+
+    // Ajuste fino para somar exatamente 100.0%
+    const rounded = rows.map(r => Math.floor(r.pct * 10) / 10);
+    const diff = Math.round((100 - rounded.reduce((a, b) => a + b, 0)) * 10) / 10;
+    if (rounded.length) rounded[0] = Math.max(0, Math.round((rounded[0] + diff) * 10) / 10);
+
+    return rows.map((r, i) => ({
+      ...r,
+      pctText: rounded[i].toFixed(1) + '%'
+    }));
   }
 
   async function renderBroadcastMap(container, settings, office, electionId) {
@@ -296,43 +354,106 @@
         height - pad - (lat - bounds.minLat) * scale
       ];
 
-      const assignments = buildAssignments(features, office.candidates || [], settings, office);
+      const { assignments, weights } = buildAssignments(
+        features,
+        office.candidates || [],
+        { ...settings, election_id: electionId },
+        office
+      );
+
+      // Resumo de quantos territórios cada candidato lidera
+      const tally = new Map();
+      weights.forEach(w => tally.set(w.id, 0));
+      assignments.forEach(w => tally.set(w.id, (tally.get(w.id) || 0) + 1));
+
+      const metaById = new Map();
 
       const pathsSvg = features.map((feat, i) => {
         const props = feat.properties || {};
         const territoryId = String(
           props.codarea || props.CD_MUN || props.CD_UF || props.id || feat.id || `area_${i}`
         );
-        const name = String(props.nome || props.NM_MUN || props.NM_UF || territoryId);
+        const rawName = props.nome || props.NM_MUN || props.NM_UF;
+        const name = String(rawName || ufNameByCode(territoryId) || `Área ${territoryId}`);
         const d = geometryToPath(feat.geometry, project);
         if (!d) return '';
-        const w = assignments.get(territoryId);
+        const w = assignments.get(territoryId) || weights[0];
         const fill = w ? w.color : '#344054';
-        return `<path d="${d}" fill="${fill}" stroke="#101827" stroke-width="0.6" data-name="${esc(name)}"><title>${esc(name)}</title></path>`;
+
+        metaById.set(territoryId, { territoryId, name, leader: w });
+
+        return `<path d="${d}" fill="${fill}" stroke="#101827" stroke-width="0.6" style="cursor:pointer;transition:opacity .15s;" data-territory="${esc(territoryId)}"><title>${esc(name)} — clique para ver percentuais simulados</title></path>`;
       }).join('');
 
-      const legendHtml = (office.candidates || []).map((c, idx) => `
-        <div class="map-legend-item">
-          <span class="map-swatch" style="background:${PALETTE[idx % PALETTE.length]}"></span>
-          <span>${esc(c.number)} · ${esc(c.name)}</span>
-        </div>
-      `).join('');
+      const legendHtml = weights.map(w => {
+        const count = tally.get(w.id) || 0;
+        const areaPct = features.length ? ((count / features.length) * 100).toFixed(0) : '0';
+        return `
+          <div class="map-legend-item">
+            <span class="map-swatch" style="background:${w.color}"></span>
+            <span>${esc(w.number)} · ${esc(w.name)} <small style="opacity:.75;">(${count} · ${areaPct}%)</small></span>
+          </div>
+        `;
+      }).join('');
 
       container.innerHTML = `
         <div class="map-card">
           <div class="map-disclaimer">REPRESENTAÇÃO TERRITORIAL ILUSTRATIVA — DISTRIBUIÇÃO SIMULADA. NÃO REPRESENTA A LOCALIZAÇÃO REAL DOS VOTOS.</div>
           <div class="map-header">
             <strong>${esc(cfg.label)}</strong>
-            <small>${features.length} área(s)</small>
+            <small>${features.length} área(s) · clique para detalhar</small>
           </div>
           <div class="map-svg-wrap">
             <svg viewBox="0 0 ${width} ${height}" role="img" aria-label="${esc(cfg.label)}">
               ${pathsSvg}
             </svg>
           </div>
+          <div id="mapTerritoryDetail" style="margin-top:12px;padding:12px;border-radius:10px;background:#0b1220;border:1px solid #344054;font-size:13px;color:#e4e7ec;">
+            <span style="opacity:.75;">Clique em um estado ou município no mapa para ver os percentuais simulados.</span>
+          </div>
           <div class="map-legend">${legendHtml}</div>
         </div>
       `;
+
+      const detailBox = container.querySelector('#mapTerritoryDetail');
+      const allPaths = container.querySelectorAll('path[data-territory]');
+
+      const showDetail = territoryId => {
+        const meta = metaById.get(territoryId);
+        if (!meta || !detailBox || !meta.leader) return;
+
+        allPaths.forEach(p => {
+          p.style.opacity = p.dataset.territory === territoryId ? '1' : '0.68';
+        });
+
+        const breakdown = simulateLocalBreakdown(
+          electionId,
+          office.id,
+          meta.territoryId,
+          meta.leader,
+          weights
+        );
+
+        detailBox.innerHTML = `
+          <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;margin-bottom:8px;">
+            <strong style="font-size:14px;">${esc(meta.name)}</strong>
+            <span style="font-size:10px;padding:3px 7px;border-radius:5px;background:#3a2809;color:#fde68a;font-weight:800;">SIMULADO</span>
+          </div>
+          ${breakdown.map((row, idx) => `
+            <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;padding:4px 0;${idx === 0 ? 'font-weight:800;' : 'opacity:.88;'}">
+              <span style="display:flex;align-items:center;gap:7px;">
+                <span style="width:10px;height:10px;border-radius:2px;background:${row.color};display:inline-block;"></span>
+                ${esc(row.number)} · ${esc(row.name)}
+              </span>
+              <span>${row.pctText}</span>
+            </div>
+          `).join('')}
+        `;
+      };
+
+      allPaths.forEach(path => {
+        path.addEventListener('click', () => showDetail(path.dataset.territory));
+      });
     } catch (err) {
       container.innerHTML = `
         <div class="map-card">
