@@ -279,6 +279,7 @@
             <div class="diploma-card" id="diploma-card">
               <img id="diploma-img" src="" alt="Diploma de Eleito">
             </div>
+            <div class="diploma-sparkles" id="diploma-sparkles" aria-hidden="true"></div>
             <div class="envelope-front"></div>
             <div class="envelope-flap"></div>
             <button type="button" class="wax-seal" id="wax-seal" title="Clique para romper o lacre">★</button>
@@ -386,6 +387,63 @@
     background: #fdfaf3;
     display: block;
   }
+  .diploma-card::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+    background: linear-gradient(
+      115deg,
+      transparent 20%,
+      rgba(255, 244, 194, 0.0) 38%,
+      rgba(255, 244, 194, 0.78) 50%,
+      rgba(255, 244, 194, 0.0) 62%,
+      transparent 80%
+    );
+    transform: translateX(-140%);
+    pointer-events: none;
+    z-index: 7;
+  }
+  .envelope-wrapper.open .diploma-card::after {
+    animation: diplomaShine 1.4s ease 0.45s forwards;
+  }
+  @keyframes diplomaShine {
+    0% { transform: translateX(-140%); opacity: 0; }
+    20% { opacity: 1; }
+    100% { transform: translateX(140%); opacity: 0; }
+  }
+
+  .diploma-sparkles {
+    position: absolute;
+    inset: -30px;
+    pointer-events: none;
+    z-index: 8;
+    overflow: visible;
+  }
+  .sparkle-dot {
+    position: absolute;
+    width: var(--size, 12px);
+    height: var(--size, 12px);
+    color: #f6dc7b;
+    text-shadow: 0 0 10px rgba(245, 215, 110, 0.95);
+    opacity: 0;
+    transform: translate(-50%, -50%) scale(0.2) rotate(0deg);
+    animation: sparklePop 1.25s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+  }
+  @keyframes sparklePop {
+    0% {
+      opacity: 0;
+      transform: translate(-50%, -50%) scale(0.2) rotate(0deg);
+    }
+    35% {
+      opacity: 1;
+      transform: translate(calc(-50% + var(--dx)), calc(-50% + var(--dy))) scale(1.25) rotate(90deg);
+    }
+    100% {
+      opacity: 0;
+      transform: translate(calc(-50% + var(--dx) * 1.45), calc(-50% + var(--dy) * 1.45 - 18px)) scale(0.3) rotate(180deg);
+    }
+  }
+
   .envelope-front {
     position: absolute; inset: 0;
     background: linear-gradient(135deg, #1570ef 0%, #0b2c63 100%);
@@ -420,7 +478,6 @@
   }
   .wax-seal:hover { transform: translateX(-50%) scale(1.1); }
 
-  /* QUANDO ABRE: o diploma sobe e expande BEM GRANDE */
   .envelope-wrapper.open .wax-seal {
     transform: translateX(-50%) scale(1.5);
     opacity: 0;
@@ -436,7 +493,6 @@
     box-shadow: 0 28px 65px rgba(0, 0, 0, 0.5);
   }
 
-  /* Ajuste para celular não cortar nas laterais */
   @media (max-width: 680px) {
     .envelope-stage { min-height: 460px; padding-top: 20px; }
     .envelope-wrapper { height: 230px; margin-top: 40px; }
@@ -457,7 +513,7 @@
   Plataforma independente, sem vínculo oficial com a Justiça Eleitoral.
 </footer>
 
-<script src="app.js?v=4"></script>
+<script src="app.js?v=5"></script>
 
 </body>
 </html>
