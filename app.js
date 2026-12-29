@@ -104,7 +104,7 @@
   }
 
   // =========================================================
-  // ÁUDIO DA URNA
+  // ÁUDIO DA URNA E CONQUISTA
   // =========================================================
 
   function sound(kind = 'key') {
@@ -182,6 +182,78 @@
     } catch (error) {
       console.warn('Erro no áudio da urna:', error);
     }
+  }
+
+  function playDiplomacyFanfare() {
+    if ($('soundtoggle') && !$('soundtoggle').checked) return;
+
+    try {
+      const AudioCtx = window.AudioContext || window.webkitAudioContext;
+      if (!AudioCtx) return;
+
+      if (!audioContext) {
+        audioContext = new AudioCtx();
+      }
+      if (audioContext.state === 'suspended') {
+        audioContext.resume();
+      }
+
+      const now = audioContext.currentTime;
+      const notes = [
+        { freq: 523.25, start: 0.00, dur: 0.18, vol: 0.11 },
+        { freq: 659.25, start: 0.11, dur: 0.18, vol: 0.12 },
+        { freq: 783.99, start: 0.22, dur: 0.22, vol: 0.13 },
+        { freq: 1046.5, start: 0.34, dur: 0.55, vol: 0.15 }
+      ];
+
+      notes.forEach(n => {
+        const osc = audioContext.createOscillator();
+        const gain = audioContext.createGain();
+        osc.type = 'triangle';
+        osc.frequency.setValueAtTime(n.freq, now + n.start);
+
+        gain.gain.setValueAtTime(0.0001, now + n.start);
+        gain.gain.exponentialRampToValueAtTime(n.vol, now + n.start + 0.02);
+        gain.gain.exponentialRampToValueAtTime(0.0001, now + n.start + n.dur);
+
+        osc.connect(gain);
+        gain.connect(audioContext.destination);
+
+        osc.start(now + n.start);
+        osc.stop(now + n.start + n.dur + 0.04);
+      });
+    } catch (e) {
+      console.warn('Erro no som da diplomação:', e);
+    }
+  }
+
+  function spawnDiplomacySparkles() {
+    const layer = $('diploma-sparkles');
+    if (!layer) return;
+    layer.innerHTML = '';
+
+    const spots = [
+      { left: '14%', top: '22%', dx: '-28px', dy: '-36px', size: '18px', delay: '0.15s' },
+      { left: '86%', top: '20%', dx: '32px',  dy: '-34px', size: '20px', delay: '0.22s' },
+      { left: '24%', top: '65%', dx: '-34px', dy: '14px',  size: '14px', delay: '0.35s' },
+      { left: '78%', top: '62%', dx: '30px',  dy: '18px',  size: '16px', delay: '0.40s' },
+      { left: '50%', top: '12%', dx: '0px',   dy: '-46px', size: '22px', delay: '0.48s' },
+      { left: '38%', top: '38%', dx: '-18px', dy: '-22px', size: '13px', delay: '0.62s' },
+      { left: '64%', top: '42%', dx: '22px',  dy: '-20px', size: '15px', delay: '0.72s' }
+    ];
+
+    spots.forEach(s => {
+      const el = document.createElement('span');
+      el.className = 'sparkle-dot';
+      el.textContent = '✦';
+      el.style.left = s.left;
+      el.style.top = s.top;
+      el.style.setProperty('--dx', s.dx);
+      el.style.setProperty('--dy', s.dy);
+      el.style.setProperty('--size', s.size);
+      el.style.animationDelay = s.delay;
+      layer.appendChild(el);
+    });
   }
 
   // =========================================================
@@ -1145,6 +1217,7 @@
     const meta = $('diploma-meta');
     const dlBtn = $('diploma-download-btn');
     const resetBtn = $('diploma-reset-btn');
+    const sparkles = $('diploma-sparkles');
 
     if (!openBtn || !codeInput || !wrapper || !seal) return;
 
@@ -1177,6 +1250,7 @@
 
         img.src = data.image_url;
         dlBtn.href = data.image_url;
+        if (sparkles) sparkles.innerHTML = '';
         wrapper.classList.remove('open');
         hint?.classList.remove('hidden');
         dlBtn.classList.add('hidden');
@@ -1196,6 +1270,8 @@
     seal.addEventListener('click', () => {
       wrapper.classList.add('open');
       hint?.classList.add('hidden');
+      playDiplomacyFanfare();
+      spawnDiplomacySparkles();
       setTimeout(() => {
         dlBtn.classList.remove('hidden');
         resetBtn.classList.remove('hidden');
@@ -1204,6 +1280,7 @@
 
     resetBtn?.addEventListener('click', () => {
       wrapper.classList.remove('open');
+      if (sparkles) sparkles.innerHTML = '';
       stage.classList.add('hidden');
       codeInput.value = '';
       codeInput.focus();
