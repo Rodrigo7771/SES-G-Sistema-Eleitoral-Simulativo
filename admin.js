@@ -1168,5 +1168,105 @@
 
   bindForms();
   setupDeleteElectionButton();
+
+  function setupAdminTabsAndDiplomacy() {
+    const panel = $('panel');
+    if (!panel || $('diplomacyAdminCard')) return;
+
+    const devArea = $('developerArea');
+    const panels = {
+      gestao: [...panel.querySelectorAll(':scope > .card'), ...(devArea ? [...devArea.querySelectorAll(':scope > .card')] : [])],
+      diplomacao: [],
+      assistida: []
+    };
+
+    const dipCard = document.createElement('section');
+    dipCard.id = 'diplomacyAdminCard';
+    dipCard.className = 'card hidden';
+    dipCard.innerHTML = `
+      <h2>🎓 Diplomação (Cadastro Manual)</h2>
+      <form id="diplomaForm" class="formgrid">
+        <label>Código (uso ilimitado)<input id="dipCode" placeholder="Ex: DIP-2026-EDU" required></label>
+        <label>Nome do eleito<input id="dipName" placeholder="Eduardo Almeida" required></label>
+        <label>Cargo<input id="dipOffice" placeholder="Prefeito de Belo Horizonte - MG" required></label>
+        <label>Eleição<input id="dipElection" value="Eleição 04/2026"></label>
+        <label>Imagem do diploma (JPG/PNG/WEBP)<input id="dipFile" type="file" accept="image/jpeg,image/png,image/webp"></label>
+        <label>Ou URL pública da imagem<input id="dipUrl" type="url" placeholder="https://..."></label>
+        <button type="submit">Gerar / Salvar diploma</button>
+      </form>
+      <div id="diplomaAdminFeedback" style="margin-top:12px;"></div>
+    `;
+    panel.appendChild(dipCard);
+    panels.diplomacao.push(dipCard);
+
+    const bindTabs = () => {
+      const assistedCard = $('assistedVotingCard');
+      panels.assistida = assistedCard ? [assistedCard] : [];
+
+      document.querySelectorAll('[data-admin-tab]').forEach(btn => {
+        btn.addEventListener('click', () => {
+          const target = btn.dataset.adminTab;
+          if ((target === 'diplomacao' || target === 'assistida') && !developer) {
+            return alert('Aba restrita ao desenvolvedor.');
+          }
+          document.querySelectorAll('[data-admin-tab]').forEach(b => b.classList.toggle('active', b === btn));
+
+          panels.gestao.forEach(el => el.classList.toggle('hidden', target !== 'gestao'));
+          panels.diplomacao.forEach(el => el.classList.toggle('hidden', target !== 'diplomacao'));
+          panels.assistida.forEach(el => el.classList.toggle('hidden', target !== 'assistida'));
+
+          if (target === 'gestao') {
+            show('developerArea', developer);
+          }
+        });
+      });
+    };
+
+    const origBoot = boot;
+    setTimeout(bindTabs, 300);
+
+    $('diplomaForm')?.addEventListener('submit', async event => {
+      event.preventDefault();
+      if (!developer) return alert('Apenas desenvolvedor.');
+
+      try {
+        let imageUrl = $('dipUrl')?.value.trim() || '';
+        const file = $('dipFile')?.files?.[0];
+
+        if (file) {
+          const safeName = file.name.replace(/[^a-zA-Z0-9._-]/g, '_');
+          const path = `diplomas/${Date.now()}-${safeName}`;
+          const { error } = await sb.storage.from('sesg-diplomas').upload(path, file, {
+            contentType: file.type,
+            upsert: true
+          });
+          if (error) throw error;
+          imageUrl = sb.storage.from('sesg-diplomas').getPublicUrl(path).data.publicUrl;
+        }
+
+        if (!imageUrl) throw new Error('Envie uma imagem ou informe a URL pública.');
+
+        const saved = await rpc('sesg_create_diploma', {
+          p_code: $('dipCode').value.trim().toUpperCase(),
+          p_candidate_name: $('dipName').value.trim(),
+          p_office: $('dipOffice').value.trim(),
+          p_image_url: imageUrl,
+          p_election_label: $('dipElection').value.trim() || 'Eleição 04/2026'
+        });
+
+        $('diplomaAdminFeedback').innerHTML = `
+          <div class="resultrow">
+            <b>Diploma salvo!</b> Código: <code>${esc(saved.code)}</code> — ${esc(saved.candidate_name)}
+          </div>
+        `;
+        $('diplomaForm').reset();
+        $('dipElection').value = 'Eleição 04/2026';
+      } catch (error) {
+        errorMessage(error);
+      }
+    });
+  }
+
+  setupAdminTabsAndDiplomacy();
   boot();
 })();
